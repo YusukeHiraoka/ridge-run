@@ -193,7 +193,7 @@ function build(): CourseData {
   hump(); // トリプル
   flat(30);
   const finish = x;
-  flat(25);
+  flat(60); // ゴール後に止まりきれる長さ
   pts.push([x + 0.5, y + 14]); // 右端の壁
 
   // 水面の高さ（区間の左端の地面より少し下）

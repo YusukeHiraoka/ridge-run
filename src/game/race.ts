@@ -1,0 +1,173 @@
+import type { BikeInput } from '../physics/bike';
+import { STEP, type Game } from './game';
+
+// タイムアタックの進行：カウントダウン → 走行（タイム・区間タイム・ゴーストの記録）→ ゴール
+
+export type Medal = 'gold' | 'silver' | 'bronze' | null;
+
+/** ゴースト1コマ分：車体・後輪・前輪の x, y, 角度、体重移動、沈み込み */
+export const GHOST_STRIDE = 11;
+/** 何ステップごとに1コマ記録するか（あいだは補間する） */
+export const GHOST_EVERY = 2;
+
+export interface BestRecord {
+  time: number;
+  splits: number[];
+  ghost: Float32Array;
+}
+
+export type RaceEvent = { type: 'count'; n: number } | { type: 'go' } | { type: 'split'; index: number; time: number; diff: number | null } | { type: 'finish' };
+
+const COUNT_TIME = 3;
+const idle: BikeInput = { throttle: false, brake: true, lean: 0 };
+
+export class Race {
+  state: 'countdown' | 'racing' | 'finished' = 'countdown';
+  /** カウントダウンの残り（秒） */
+  countdown = COUNT_TIME;
+  steps = 0;
+  splits: number[] = [];
+  crashes = 0;
+  events: RaceEvent[] = [];
+  best: BestRecord | null;
+  /** 今回の結果（ゴールしたとき） */
+  result: { time: number; medal: Medal; prevBest: number | null; newBest: boolean } | null = null;
+  private rec: number[] = [];
+
+  constructor(
+    private game: Game,
+    private store: Pick<Storage, 'getItem' | 'setItem'> | null = typeof localStorage !== 'undefined' ? localStorage : null,
+  ) {
+    this.best = this.load();
+    this.events.push({ type: 'count', n: COUNT_TIME });
+  }
+
+  get time() {
+    return this.steps * STEP;
+  }
+
+  restart() {
+    this.game.restart();
+    this.state = 'countdown';
+    this.countdown = COUNT_TIME;
+    this.steps = 0;
+    this.splits = [];
+    this.crashes = 0;
+    this.result = null;
+    this.rec = [];
+    this.events.length = 0;
+    this.events.push({ type: 'count', n: COUNT_TIME });
+  }
+
+  /** 1ステップ進める（カウントダウン中・ゴール後は入力を受け付けない） */
+  step(input: BikeInput) {
+    const g = this.game;
+    const from = g.events.length;
+    if (this.state === 'countdown') {
+      const before = Math.ceil(this.countdown);
+      this.countdown -= STEP;
+      if (this.countdown <= 0) {
+        this.state = 'racing';
+        this.events.push({ type: 'go' });
+      } else if (Math.ceil(this.countdown) !== before) this.events.push({ type: 'count', n: Math.ceil(this.countdown) });
+      g.step(idle);
+      return;
+    }
+    if (this.state === 'finished') {
+      g.step(idle);
+      return;
+    }
+    g.step(input);
+    this.steps++;
+    if (this.steps % GHOST_EVERY === 0) this.record();
+    for (let i = from; i < g.events.length; i++) {
+      const e = g.events[i];
+      if (e.type === 'crash') this.crashes++;
+      if (e.type === 'checkpoint') {
+        this.splits[e.index] = this.time;
+        const b = this.best?.splits[e.index];
+        this.events.push({ type: 'split', index: e.index, time: this.time, diff: b === undefined ? null : this.time - b });
+      }
+    }
+    if (g.bike.chassis.getPosition().x >= g.terrain.course.finish) this.finish();
+  }
+
+  private record() {
+    const b = this.game.bike;
+    for (const body of [b.chassis, b.rear, b.front]) {
+      const p = body.getPosition();
+      this.rec.push(p.x, p.y, body.getAngle());
+    }
+    this.rec.push(b.lean, b.squat);
+  }
+
+  private finish() {
+    this.record();
+    this.state = 'finished';
+    this.game.finished = true;
+    const time = this.time;
+    const m = this.game.terrain.course.medals;
+    const medal: Medal = time <= m.gold ? 'gold' : time <= m.silver ? 'silver' : time <= m.bronze ? 'bronze' : null;
+    const prevBest = this.best?.time ?? null;
+    const newBest = prevBest === null || time < prevBest;
+    if (newBest) {
+      this.best = { time, splits: [...this.splits], ghost: new Float32Array(this.rec) };
+      this.save();
+    }
+    this.result = { time, medal, prevBest, newBest };
+    this.events.push({ type: 'finish' });
+  }
+
+  // ── 自己ベストの保存（端末の localStorage） ──
+  private get key() {
+    return `ridgerun.best.${this.game.terrain.course.id}`;
+  }
+
+  private save() {
+    const b = this.best!;
+    const bytes = new Uint8Array(b.ghost.buffer);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    try {
+      this.store?.setItem(this.key, JSON.stringify({ v: 1, time: b.time, splits: b.splits, ghost: btoa(bin) }));
+    } catch {
+      // 容量いっぱいなどで保存できなくても、遊ぶのは続けられる
+    }
+  }
+
+  private load(): BestRecord | null {
+    try {
+      const raw = this.store?.getItem(this.key);
+      if (!raw) return null;
+      const o = JSON.parse(raw);
+      if (o.v !== 1) return null;
+      const bin = atob(o.ghost);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return { time: o.time, splits: o.splits, ghost: new Float32Array(bytes.buffer) };
+    } catch {
+      return null; // 壊れたデータは無視する
+    }
+  }
+}
+
+/** ゴーストの time 秒の姿勢（記録の範囲外なら null） */
+export function ghostAt(ghost: Float32Array, time: number, out: Float64Array) {
+  const n = ghost.length / GHOST_STRIDE;
+  const f = time / (STEP * GHOST_EVERY) - 1; // 最初のコマは GHOST_EVERY ステップ目
+  if (n < 2 || f < 0 || f > n - 1) return null;
+  const i = Math.min(n - 2, Math.floor(f));
+  const k = f - i;
+  for (let j = 0; j < GHOST_STRIDE; j++) {
+    const a = ghost[i * GHOST_STRIDE + j];
+    out[j] = a + (ghost[(i + 1) * GHOST_STRIDE + j] - a) * k;
+  }
+  return out;
+}
+
+/** 秒を 1:23.45 の形にする */
+export function fmtTime(t: number) {
+  const m = Math.floor(t / 60);
+  const s = t - m * 60;
+  return `${m}:${s.toFixed(2).padStart(5, '0')}`;
+}

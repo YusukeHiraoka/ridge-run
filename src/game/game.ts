@@ -18,7 +18,22 @@ export type GameEvent =
   | { type: 'gate'; index: number }
   | { type: 'checkpoint'; index: number }
   /** 転ばないが乱れた着地（大きく減速してよろける） */
-  | { type: 'stumble'; reason: string };
+  | { type: 'stumble'; reason: string }
+  /** ジャンプを転ばずに着地し終えた（着地の少しあとに出す） */
+  | { type: 'air'; time: number; height: number; dist: number; rot: number; clean: boolean; strength: 0 | 1 | 2 };
+
+/** 1回のジャンプの記録 */
+interface AirRecord {
+  t0: number; // 両輪が離れた時刻
+  x0: number;
+  height: number; // 地面からの一番高い高さ (m)
+  rot: number; // 空中で回った角度の合計 (rad, +がバク転の向き)
+  time: number;
+  dist: number;
+  clean: boolean;
+  strength: 0 | 1 | 2;
+  wait: number; // 着地してから結果を出すまでの残り時間
+}
 
 interface WheelState {
   body: Body;
@@ -44,6 +59,8 @@ export class Game {
   private bottomCooldown = 0;
   /** このステップで起きたクラッシュの原因（なければ null） */
   private crashRequested: string | null = null;
+  /** ゴール済み（このあとはクラッシュしない） */
+  finished = false;
   /** 最後に通過したチェックポイントの番号（-1=スタート） */
   checkpoint = -1;
   /** 後輪が最後に急な登りにいてからの時間 */
@@ -60,6 +77,9 @@ export class Game {
   /** 通過済みのゲート（1回の走行で1度だけ花火を上げる） */
   private gatesPassed = new Set<number>();
   private lastX = 0;
+  /** 空中にいる間・着地直後のジャンプの記録 */
+  private air: AirRecord | null = null;
+  private lastAngle = 0;
 
   constructor(course: CourseData) {
     this.world = new World({ gravity: new Vec2(0, -T.gravity) });
@@ -138,12 +158,14 @@ export class Game {
   }
 
   private crash(reason: string) {
+    if (this.finished) return; // ゴールしたあとは転ばない（リザルトを出している間）
     if (!this.crashRequested) this.crashRequested = reason;
   }
 
   restart() {
     this.respawn(this.terrain.course.start);
     this.checkpoint = -1;
+    this.finished = false;
     this.particles.count = 0;
     this.dirt = 0;
     this.gatesPassed.clear();
@@ -164,6 +186,8 @@ export class Game {
     this.slip = 0;
     this.stumbleCooldown = 0;
     this.lastX = x;
+    this.air = null;
+    this.lastAngle = this.bike.chassis.getAngle();
   }
 
   step(input: BikeInput) {
@@ -191,6 +215,7 @@ export class Game {
     }
 
     this.detectLandings();
+    this.trackAir();
     this.detectFlip();
     this.stumbleCooldown -= dt;
     this.emitParticles(dt);
@@ -201,6 +226,7 @@ export class Game {
     if (this.crashRequested && active) {
       this.crashTimer = T.respawnDelay;
       this.events.push({ type: 'crash', reason: this.crashRequested });
+      this.air = null;
     }
     this.crashRequested = null;
     if (this.crashTimer > 0) {
@@ -213,6 +239,41 @@ export class Game {
   checkpointX() {
     const c = this.terrain.course;
     return this.checkpoint >= 0 ? c.obstacles[this.checkpoint].at : c.start;
+  }
+
+  /** 両輪が浮いている間の高さ・回転を記録し、転ばずに着地し終えたら 'air' を出す */
+  private trackAir() {
+    const b = this.bike;
+    const a = b.chassis.getAngle();
+    const da = a - this.lastAngle;
+    this.lastAngle = a;
+    if (this.crashTimer > 0) return;
+    const p = b.chassis.getPosition();
+    const flying = b.rearContacts === 0 && b.frontContacts === 0;
+    if (flying) {
+      if (!this.air || this.air.wait < 1) {
+        // 着地後の待ちの間にまた飛んだら、新しいジャンプとして数え直す
+        if (this.air && this.air.wait < 1) this.finishAir();
+        this.air = { t0: this.time, x0: p.x, height: 0, rot: 0, time: 0, dist: 0, clean: false, strength: 0, wait: 1 };
+      }
+      const r = this.air;
+      r.rot += da;
+      r.height = Math.max(r.height, p.y - this.terrain.heightAt(p.x) - 0.75);
+      r.time = this.time - r.t0;
+      r.dist = p.x - r.x0;
+      return;
+    }
+    if (!this.air) return;
+    // 着地した。前後輪の判定（きれいな着地・クラッシュ）を少し待ってから結果を出す
+    if (this.air.wait === 1) this.air.wait = 0.3;
+    this.air.wait -= STEP;
+    if (this.air.wait <= 0) this.finishAir();
+  }
+
+  private finishAir() {
+    const r = this.air!;
+    this.air = null;
+    if (r.time > 0.25) this.events.push({ type: 'air', time: r.time, height: r.height, dist: r.dist, rot: r.rot, clean: r.clean, strength: r.strength });
   }
 
   /** 地上でのループアウト（後ろにひっくり返る）と前転 */
@@ -277,6 +338,7 @@ export class Game {
         const strength = impact >= T.landLarge ? 2 : impact >= T.landMedium ? 1 : 0;
         const surface = this.terrain.surfaceAt(p.x);
         this.events.push({ type: 'land', strength, impact, x: p.x, y: p.y - GEO.wheelR, surface });
+        if (this.air) this.air.strength = Math.max(this.air.strength, strength) as 0 | 1 | 2;
         this.landingDust(p.x, p.y - GEO.wheelR, impact, surface);
         if (surface === 'mud') this.dirt = Math.min(1, this.dirt + impact * 0.012);
 
@@ -297,6 +359,7 @@ export class Game {
           const m = bike.chassis.getMass() * T.cleanLandBoost;
           bike.chassis.applyLinearImpulse(new Vec2(Math.cos(a) * m, Math.sin(a) * m), bike.chassis.getWorldCenter());
           this.events.push({ type: 'clean' });
+          if (this.air) this.air.clean = true;
         }
         w.landedAt = this.time;
       }

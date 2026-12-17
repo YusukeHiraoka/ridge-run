@@ -14,6 +14,8 @@ import { Game, STEP } from '../src/game/game';
 import { testCourse, type Obstacle } from '../src/data/courses/test';
 import type { BikeInput } from '../src/physics/bike';
 import { T } from '../src/config/tuning';
+import { judgeAir } from '../src/game/tricks';
+import { Race } from '../src/game/race';
 
 const course = testCourse;
 const HZ = 1 / STEP;
@@ -171,6 +173,7 @@ function run(_: Game, from: number, until: number, control: (g: Game) => BikeInp
       console.log(`${(i / HZ).toFixed(2)} x=${s.x.toFixed(1)} v=${s.v.toFixed(1)} 傾き=${(s.pitch * 57.3).toFixed(0)}° ${s.rearG ? '後' : '-'}${s.frontG ? '前' : '-'} ${JSON.stringify(inp)}`);
     }
     for (const e of g.events) {
+      if (process.env.AIR && e.type === 'air') console.log(`air x=${g.bike.chassis.getPosition().x.toFixed(0)} t=${e.time.toFixed(2)} h=${e.height.toFixed(1)} d=${e.dist.toFixed(1)} rot=${((e.rot * 180) / Math.PI).toFixed(0)} clean=${e.clean} s=${e.strength}`);
       if (e.type === 'stumble') stumbles++;
       if (e.type === 'crash') return { ok: false, x: g.bike.chassis.getPosition().x, time: i / HZ, reason: e.reason, section: sectionName(g), stumbles };
     }
@@ -251,7 +254,7 @@ course.obstacles.forEach((o, i) => {
   if (!good.ok) failed++;
 });
 
-// 3. 正しい操作で通し
+// 3. 正しい操作で通し（タイムアタックと同じ進め方：カウントダウン → 走行 → ゴール）
 {
   const r = fullRun(skilledAuto);
   console.log(`\n## 3. 正しい操作でスタートからゴールまで\n`);
@@ -261,6 +264,40 @@ course.obstacles.forEach((o, i) => {
     console.log(`- **ノークラッシュで金メダル（${medals.gold}秒）に届いていない（NG）**`);
     failed++;
   }
+  const g = new Game(course);
+  const race = new Race(g, null);
+  for (let i = 0; i < 300 * HZ && race.state !== 'finished'; i++) {
+    race.step(skilledAuto(g));
+    g.events.length = 0;
+  }
+  const m = course.medals;
+  const res = race.result;
+  console.log(`- タイムアタックとして走ると ${res ? res.time.toFixed(2) + '秒・' + (res.medal ?? 'メダルなし') : 'ゴールできない'}（金 ${m.gold}秒 / 銀 ${m.silver}秒 / 銅 ${m.bronze}秒）`);
+  if (!res || res.medal !== 'gold') {
+    console.log('- **正しい操作で金メダルが取れない（NG）**');
+    failed++;
+  }
+  if (res && m.gold - res.time < 3) console.log('- **金のタイムがきびしすぎる（NG）**'), failed++;
+}
+
+// 5. 文字演出の言葉の決め方
+{
+  const a = (e: Parameters<typeof judgeAir>[0]) => judgeAir(e)?.word ?? null;
+  const base = { time: 0.7, dist: 5, rot: 0, clean: false, strength: 1 };
+  const cases: [string | null, Parameters<typeof judgeAir>[0]][] = [
+    [null, { ...base, time: 0.3, strength: 0 }],
+    ['NICE!', base],
+    ['PERFECT LANDING!', { ...base, clean: true }],
+    ['BIG AIR!', { ...base, time: 1.2 }],
+    ['HUGE AIR!', { ...base, time: 1.6 }],
+    ['EXCITING!', { ...base, time: 1.2, clean: true }],
+    ['BACKFLIP!', { ...base, time: 1.6, rot: Math.PI * 2 }],
+    ['FRONTFLIP!', { ...base, rot: -Math.PI * 1.9 }],
+    ['DOUBLE BACKFLIP!', { ...base, rot: Math.PI * 4.1 }],
+  ];
+  const bad = cases.filter(([w, e]) => a(e) !== w);
+  console.log(`\n## 5. 文字演出の言葉\n\n- ${bad.length ? `**${bad.length}件まちがい（NG）**: ` + bad.map(([w, e]) => `${w}→${a(e)}`).join(', ') : `${cases.length}件すべて正しい`}`);
+  failed += bad.length;
 }
 
 // 4. 詰む場所がないか：クラッシュ後の再開と同じく、各チェックポイントに止まった状態で置いて走らせる

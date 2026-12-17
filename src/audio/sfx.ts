@@ -131,6 +131,48 @@ export class AudioSystem {
     for (let i = 0; i < 4 + power * 3; i++) this.burst(t + 0.35 + this.rng() * (0.6 + p * 0.6), 0.04, 'highpass', 3500, 1, 0.06 + p * 0.04);
   }
 
+  /** 短い音（三角波・矩形波）。 */
+  private tone(t: number, f: number, dur: number, vol: number, type: OscillatorType = 'triangle') {
+    const c = this.ctx!;
+    const o = new OscillatorNode(c, { type, frequency: f });
+    const g = new GainNode(c, { gain: 0 });
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    o.connect(g).connect(this.sfx);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  /** トリックの文字に合わせた音。level 0〜3：高いほど音が増えて華やかになる */
+  trick(level: number) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const notes = [
+      [784, 1175],
+      [659, 988, 1319],
+      [523, 784, 1047, 1568],
+      [523, 659, 784, 1047, 1319, 1568],
+    ][level];
+    const gap = 0.055;
+    notes.forEach((f, i) => {
+      this.tone(t + i * gap, f, 0.22 + level * 0.06, 0.13, 'triangle');
+      if (level >= 1) this.tone(t + i * gap, f * 2, 0.12, 0.035, 'square');
+    });
+    const end = t + notes.length * gap;
+    // 上位は最後に和音を伸ばし、シャラーンと鳴らす
+    if (level >= 2) for (const f of [notes[0] * 2, notes[1] * 2, notes[2] * 2]) this.tone(end, f, 0.6 + level * 0.15, 0.06, 'sine');
+    if (level >= 1) this.burst(t + 0.02, 0.3 + level * 0.25, 'highpass', 6000, 0.7, 0.05 + level * 0.03);
+    if (level >= 3) for (let i = 0; i < 6; i++) this.tone(end + 0.05 + i * 0.05, 2637 + this.rng() * 1500, 0.08, 0.03, 'sine');
+  }
+
+  /** カウントダウンのピッ（go で高い音） */
+  beep(go: boolean) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone(t, go ? 1320 : 660, go ? 0.5 : 0.18, 0.18, 'square');
+  }
+
   crash() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;

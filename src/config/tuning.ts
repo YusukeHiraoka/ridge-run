@@ -91,6 +91,17 @@ export const T = {
   waterAmount: 1.0,
   landDustAmount: 1.0,
 
+  // ── 演出（着地・トリックの文字） ──
+  trickTextOn: 1, // 文字を出すか（1=出す, 0=出さない）
+  trickTextSize: 1.0, // 文字の大きさの倍率
+  trickTextTime: 1.1, // 表示時間 (秒)
+  trickMinAir: 0.55, // これ以上の滞空 (秒) で NICE! などを出す
+  trickBigAir: 1.1, // 滞空がこれ以上で BIG AIR! (秒)
+  trickBigDist: 12, // または飛距離がこれ以上 (m)
+  trickHugeAir: 1.5, // 滞空がこれ以上で HUGE AIR! (秒)
+  trickHugeDist: 18, // または飛距離がこれ以上 (m)
+  comboWindow: 8, // 前の成功からこの秒数以内ならコンボを続ける
+
   // ── 大会の雰囲気 ──
   crowdAmount: 1.0, // 観客の人数（0〜1の割合）。重いと自動で減る
   flagAmount: 1.0, // 旗の数（0〜1の割合）。重いと自動で減る
@@ -238,6 +249,20 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['endoRecover', 'つんのめりから立て直す力', 0, 600, 10],
       ['flipHold', 'ひっくり返りの判定時間 (秒)', 0, 0.6, 0.02],
       ['respawnDelay', '再開までの秒数', 0.2, 2, 0.05],
+    ],
+  },
+  {
+    name: '演出',
+    items: [
+      ['trickTextOn', '文字を出す（1=オン 0=オフ）', 0, 1, 1],
+      ['trickTextSize', '文字の大きさ', 0.4, 2, 0.05],
+      ['trickTextTime', '表示時間 (秒)', 0.4, 3, 0.05],
+      ['trickMinAir', 'NICE! を出す滞空 (秒)', 0.2, 1.5, 0.05],
+      ['trickBigAir', 'BIG AIR の滞空 (秒)', 0.5, 2.5, 0.05],
+      ['trickBigDist', 'BIG AIR の飛距離 (m)', 4, 30, 0.5],
+      ['trickHugeAir', 'HUGE AIR の滞空 (秒)', 0.8, 3, 0.05],
+      ['trickHugeDist', 'HUGE AIR の飛距離 (m)', 8, 40, 0.5],
+      ['comboWindow', 'コンボが続く時間 (秒)', 2, 20, 0.5],
     ],
   },
   {
