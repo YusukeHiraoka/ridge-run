@@ -133,6 +133,8 @@ export const T = {
   frictionWater: 0.75,
   dragMud: 55, // 泥の転がり抵抗 (N/(m/s))
   dragWater: 18, // 水の抵抗 (N/(m/s)²)
+  dragMudPool: 2.4, // 深い泥だまりの抵抗（水の何倍か）
+  animalHitSlow: 0.45, // 横切る動物にぶつかったときに残る速さの割合
   spinGripLoss: 0.25, // 後輪が空転したときに落ちるグリップの割合（固い土）
   spinGripLossMud: 0.45, // 同じく泥（開けすぎると登れない）
 
@@ -334,6 +336,8 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['frictionWater', '水たまりの摩擦', 0.05, 2, 0.05],
       ['dragMud', '泥の抵抗', 0, 200, 1],
       ['dragWater', '水の抵抗', 0, 80, 1],
+      ['dragMudPool', '泥だまりの抵抗（水の何倍）', 1, 6, 0.1],
+      ['animalHitSlow', '動物にぶつかったときに残る速さ', 0.1, 1, 0.05],
       ['spinGripLoss', '空転でグリップが落ちる量', 0, 1, 0.05],
       ['spinGripLossMud', '泥で空転したときのグリップ低下', 0, 1, 0.05],
     ],

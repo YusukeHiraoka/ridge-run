@@ -117,6 +117,12 @@ export class Terrain {
     return null;
   }
 
+  /** そこが深い泥だまりか（水の代わりに泥が溜まっている） */
+  mudPoolAt(x: number): boolean {
+    for (const w of this.course.water) if (x >= w.from && x <= w.to) return !!w.mud;
+    return false;
+  }
+
   friction(s: Surface): number {
     return s === 'mud' ? T.frictionMud : s === 'water' ? T.frictionWater : T.frictionHard;
   }

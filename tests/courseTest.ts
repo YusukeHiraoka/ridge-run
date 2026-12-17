@@ -8,17 +8,19 @@
 // 操作はプレイヤーと同じデジタル入力（アクセル・ブレーキ・前傾/後傾 を押す/離す）だけを使う。
 //
 // 実行: npm run test:course
+// COURSE=forest でコース2（けものみちの森）を走らせる（コースによらない確認 4・6〜9 は尾根の試練のときだけ）
 // 調整用: ONLY=<障害物id> で1つだけ走らせる。NAIVE=1 で押しっぱなし、TECH='{"speed":8}' でコツの値を上書き、TRACE=1 で経過を表示
 
-import { Game, STEP } from '../src/game/game';
+import { Game, STEP, CROSS_TIME } from '../src/game/game';
 import { testCourse, courseId, type Obstacle } from '../src/data/courses/test';
+import { forestCourse } from '../src/data/courses/forest';
 import { pruneOldVersions, resetLocalRecords } from '../src/game/localData';
 import type { BikeInput } from '../src/physics/bike';
 import { T } from '../src/config/tuning';
 import { judgeAir, scoreAir } from '../src/game/tricks';
 import { Race } from '../src/game/race';
 
-const course = testCourse;
+const course = process.env.COURSE === 'forest' ? forestCourse : testCourse;
 const HZ = 1 / STEP;
 
 // ───────── 状態の読み取り ─────────
@@ -65,7 +67,7 @@ interface Technique {
   wheelie?: { pre: number } | null; // marks の手前 pre m で後傾＋アクセルして前輪を上げる
   edgeBack?: number; // marks の手前 m から後傾（飛び降り・踏み切りで前に回るのを抑える）
   gentle?: boolean; // 空転しないようにアクセルを細かく開け閉め（泥）
-  forbid?: ('back' | 'forward' | 'brake' | 'ease')[]; // その技を使わない（技が必要かどうかの確認用）
+  forbid?: ('back' | 'forward' | 'brake' | 'ease' | 'wait')[]; // その技を使わない（技が必要かどうかの確認用。wait：横切る動物を待たない）
 }
 
 const TECH: Record<string, Technique> = {
@@ -84,6 +86,19 @@ const TECH: Record<string, Technique> = {
   logzone: { speed: 4, wheelie: { pre: 1.3 } },
   rocks: { speed: 4.5, wheelie: { pre: 1.4 }, maxPitch: 0.3 },
   bigjump: { speed: 20.5 },
+  // けものみちの森
+  'f-roots': { speed: 5, wheelie: { pre: 1.3 } },
+  'f-mudpit': { speed: 7, gentle: true, maxPitch: 0.2 },
+  'f-ruts': { speed: 7, maxPitch: 0.15, minPitch: 0.15, gentle: true },
+  'f-fallen': { speed: 4, wheelie: { pre: 1.3 } },
+  'f-stream': { speed: 5, wheelie: { pre: 1.4 }, maxPitch: 0.3 },
+  'f-trail': { speed: 13, maxPitch: 0.2, minPitch: 0.2 },
+  'f-mudclimb': { speed: 11, gentle: true, maxPitch: 0.15 },
+  'f-gully': { speed: 12 },
+  'f-rockroot': { speed: 4.5, wheelie: { pre: 1.4 }, maxPitch: 0.3 },
+  'f-logstep': { speed: 5, wheelie: { pre: 1.5 } },
+  'f-double': { speed: 14 },
+  'f-final': { speed: 10, maxPitch: 0.15, minPitch: 0.15 },
 };
 
 /** その障害物のコツを1つ抜いた操作（抜くと失敗するなら、そのコツは必要） */
@@ -100,6 +115,18 @@ const WITHOUT: Record<string, [string, Partial<Technique>]> = {
   logzone: ['前輪を上げない', { wheelie: null }],
   rocks: ['速さを抑えない（全開）', { speed: 99 }],
   bigjump: ['ブレーキを使わない（全開）', { speed: 99, forbid: ['brake'] }],
+  'f-roots': ['前輪を上げない', { wheelie: null }],
+  'f-mudpit': ['アクセルを加減しない', { gentle: false, speed: 99 }],
+  'f-ruts': ['速さを抑えない（全開）', { speed: 99, gentle: false }],
+  'f-fallen': ['前輪を上げない', { wheelie: null }],
+  'f-stream': ['前輪を上げない', { wheelie: null }],
+  'f-trail': ['速さを抑えない（全開）', { speed: 99 }],
+  'f-mudclimb': ['アクセルを加減しない', { gentle: false }],
+  'f-gully': ['空中で車体を合わせない', { forbid: ['forward', 'back'] }],
+  'f-rockroot': ['前輪を上げない', { wheelie: null }],
+  'f-logstep': ['前輪を上げない', { wheelie: null }],
+  'f-double': ['ブレーキを使わない（全開）', { speed: 99, forbid: ['brake'] }],
+  'f-final': ['速さを抑えない（全開）', { speed: 99 }],
 };
 
 function skilled(g: Game, tech: Technique, marks: number[]): BikeInput {
@@ -135,6 +162,17 @@ function skilled(g: Game, tech: Technique, marks: number[]): BikeInput {
       } else lean = 1;
     }
   }
+  // 動物がコースを横切っているときは、通り過ぎるまで待つ（着くころにコースの上にいるならブレーキ）
+  (course.crossings ?? []).forEach((c, i) => {
+    const st = g.crossing[i];
+    if (tech.forbid?.includes('wait')) return;
+    if (st.t === null || st.hit || c.x < s.x || c.x - s.x > 30) return;
+    const arrive = st.t + (c.x - s.x) / Math.max(1, s.v);
+    if (arrive > CROSS_TIME * 0.3 && arrive < CROSS_TIME * 0.75) {
+      throttle = false;
+      brake = grounded;
+    }
+  });
   const no = (k: 'back' | 'forward' | 'brake' | 'ease') => tech.forbid?.includes(k);
   if (no('back') && lean < 0) lean = 0;
   if (no('forward') && lean > 0) lean = 0;
@@ -183,7 +221,7 @@ function run(_: Game, from: number, until: number, control: (g: Game) => BikeInp
     }
     for (const e of g.events) {
       if (process.env.AIR && e.type === 'air') console.log(`air x=${g.bike.chassis.getPosition().x.toFixed(0)} t=${e.time.toFixed(2)} h=${e.height.toFixed(1)} d=${e.dist.toFixed(1)} rot=${((e.rot * 180) / Math.PI).toFixed(0)} clean=${e.clean} s=${e.strength}`);
-      if (e.type === 'stumble') stumbles++;
+      if (e.type === 'stumble' || e.type === 'animal') stumbles++;
       if (e.type === 'crash') return { ok: false, x: g.bike.chassis.getPosition().x, time: i / HZ, reason: e.reason, section: sectionName(g), stumbles };
     }
     g.events.length = 0;
@@ -223,18 +261,29 @@ function fullRun(control: (g: Game) => BikeInput, limit = 300) {
   let finished = false;
   let i = 0;
   for (; i < limit * HZ && !finished; i++) {
-    g.step(control(g));
+    const inp = control(g);
+    g.step(inp);
+    if (process.env.TRACEX) {
+      const [a0, a1] = process.env.TRACEX.split(',').map(Number);
+      const st = state(g);
+      if (st.x > a0 && st.x < a1 && i % 6 === 0 && i / HZ < 120)
+        console.log(`${(i / HZ).toFixed(2)} x=${st.x.toFixed(1)} v=${st.v.toFixed(1)} 傾き=${(st.pitch * 57.3).toFixed(0)}° ${st.rearG ? '後' : '-'}${st.frontG ? '前' : '-'} ${JSON.stringify(inp)}`);
+    }
     for (const e of g.events) {
       if (e.type === 'crash') crashes.push({ section: g.checkpoint, text: `${sectionName(g)}で「${e.reason}」` });
       if (e.type === 'stumble') {
         stumbles++;
         stumbleAt.push(`${sectionName(g)}（${e.reason}）`);
       }
+      if (e.type === 'animal') {
+        stumbles++;
+        stumbleAt.push(`${sectionName(g)}（${e.kind === 'boar' ? 'イノシシ' : 'シカ'}にぶつかった）`);
+      }
     }
     g.events.length = 0;
     finished = g.bike.chassis.getPosition().x >= course.finish;
   }
-  return { finished, time: i / HZ, crashes, stumbles, stumbleAt, reached: g.checkpoint };
+  return { finished, time: i / HZ, crashes, stumbles, stumbleAt, reached: g.checkpoint, x: g.bike.chassis.getPosition().x };
 }
 const medalOf = (t: number) => (t <= medals.gold ? '金' : t <= medals.silver ? '銀' : t <= medals.bronze ? '銅' : 'メダルなし');
 
@@ -271,7 +320,7 @@ course.obstacles.forEach((o, i) => {
 {
   const r = fullRun(skilledAuto);
   console.log(`\n## 3. 正しい操作でスタートからゴールまで\n`);
-  console.log(`- ${r.finished ? `ゴール：${r.time.toFixed(1)}秒（${medalOf(r.time)}）` : '**ゴールできない（NG）**'}・クラッシュ ${r.crashes.length}回・乱れた着地 ${r.stumbles}回${r.stumbleAt.length ? `（${r.stumbleAt.join('、')}）` : ''}`);
+  console.log(`- ${r.finished ? `ゴール：${r.time.toFixed(1)}秒（${medalOf(r.time)}）` : `**ゴールできない（NG。止まった位置 x=${r.x.toFixed(0)}m）**`}・クラッシュ ${r.crashes.length}回・乱れた着地 ${r.stumbles}回${r.stumbleAt.length ? `（${r.stumbleAt.join('、')}）` : ''}`);
   for (const c of r.crashes) console.log(`  - ${c.text}`);
   if (!r.finished || r.crashes.length || r.time > medals.gold) {
     console.log(`- **ノークラッシュで金メダル（${medals.gold}秒）に届いていない（NG）**`);
@@ -293,8 +342,8 @@ course.obstacles.forEach((o, i) => {
   if (res && m.gold - res.time < 3) console.log('- **金のタイムがきびしすぎる（NG）**'), failed++;
 }
 
-// 4. 文字演出の言葉の決め方
-{
+// 4. 文字演出の言葉の決め方（コースによらないので、尾根の試練のときだけ）
+if (course === testCourse) {
   const a = (e: Parameters<typeof judgeAir>[0]) => judgeAir(e)?.word ?? null;
   const base = { time: 0.7, dist: 5, rot: 0, clean: false, strength: 1 };
   const cases: [string | null, Parameters<typeof judgeAir>[0]][] = [
@@ -353,6 +402,40 @@ course.obstacles.forEach((o, i) => {
     if (!slow.ok) failed++;
   });
 }
+
+// 横切る動物：突っ込むとぶつかって失速し（クラッシュはしない）、少し緩めて待てばぶつからない
+if (course.crossings?.length) {
+  console.log('\n## 横切る動物（ぶつかると失速してよろける。クラッシュはしない）\n');
+  console.log('| 動物 | 走り方 | 結果 | 判定 |\n|---|---|---|---|');
+  for (const c of course.crossings) {
+    const i = course.obstacles.findLastIndex((o) => o.at < c.x);
+    const o = course.obstacles[i];
+    const name = c.kind === 'boar' ? 'イノシシ' : 'シカ';
+    for (const [how, tech, wantHit] of [
+      ['時速65kmで突っ込む', { ...TECH[o.id], speed: 18, gentle: false, forbid: ['wait'] }, true],
+      ['時速65kmで走り、動物を見たら緩めて待つ', { ...TECH[o.id], speed: 18, gentle: false }, false],
+    ] as [string, Technique, boolean][]) {
+      const g = new Game(course);
+      g.respawn(o.at);
+      let hit = false;
+      let crash = false;
+      for (let k = 0; k < 40 * HZ && g.bike.chassis.getPosition().x < c.x + 5; k++) {
+        g.step(skilled(g, tech, o.marks));
+        for (const e of g.events) {
+          if (e.type === 'animal') hit = true;
+          if (e.type === 'crash') crash = true;
+        }
+        g.events.length = 0;
+      }
+      const ok = hit === wantHit && !crash;
+      if (!ok) failed++;
+      console.log(`| ${name}（${o.name}のあと） | ${how} | ${hit ? 'ぶつかった' : 'ぶつからない'}${crash ? '・クラッシュ' : ''} | ${ok ? 'OK' : '**NG**'} |`);
+    }
+  }
+}
+
+// ここから先（6〜9）はコースによらない確認なので、尾根の試練のときだけ
+if (course !== testCourse) done();
 
 // ───────── 6. 後半のジャンプで、空中で回転するとフリップが判定され、点が入るか ─────────
 {
@@ -604,5 +687,10 @@ course.obstacles.forEach((o, i) => {
   console.log(`| チェックポイントから再開したときは使えない | | | | | ${ok ? 'OK' : '**NG**'} |`);
 }
 
-console.log(failed ? `\n**NG：${failed}件**` : '\n**すべてOK**');
+done();
+
+function done(): never {
+  console.log(failed ? `\n**NG：${failed}件**` : '\n**すべてOK**');
+  process.exit(failed ? 1 : 0);
+}
 process.exit(failed ? 1 : 0);

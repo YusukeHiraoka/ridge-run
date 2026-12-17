@@ -19,6 +19,8 @@ export type GameEvent =
   | { type: 'checkpoint'; index: number }
   /** 転ばないが乱れた着地（大きく減速してよろける） */
   | { type: 'stumble'; reason: string }
+  /** 横切る動物にぶつかった（失速してよろける。クラッシュではない） */
+  | { type: 'animal'; kind: 'boar' | 'deer' }
   /** ジャンプを転ばずに着地し終えた（着地の少しあとに出す） */
   | { type: 'air'; time: number; height: number; dist: number; rot: number; clean: boolean; strength: 0 | 1 | 2; rough: boolean };
 
@@ -47,6 +49,11 @@ interface WheelState {
 }
 
 /** 1つのレース（世界・地形・バイク・パーティクル）。固定ステップで進める */
+/** 横切る動物が走り出してから抜けるまでの秒数 */
+export const CROSS_TIME = 2.2;
+/** 横切る動物の奥行き（1＝奥、0＝コースの上、-1＝手前）。t：走り出してからの秒数 */
+export const crossingDepth = (t: number) => 1 - (2 * t) / CROSS_TIME;
+
 export class Game {
   world: World;
   terrain: Terrain;
@@ -70,6 +77,8 @@ export class Game {
   private startBoostMul = 1;
   /** 早すぎたスタートで後輪が空転している残り（秒） */
   startSpin = 0;
+  /** コースを横切る動物：走り出してからの秒数（null＝まだ）と、ぶつかったか。course.crossings と同じ順 */
+  crossing: { t: number | null; hit: boolean }[];
   /** 最後に通過したチェックポイントの番号（-1=スタート） */
   checkpoint = -1;
   /** 後輪が最後に急な登りにいてからの時間 */
@@ -91,6 +100,7 @@ export class Game {
   private lastAngle = 0;
 
   constructor(course: CourseData) {
+    this.crossing = (course.crossings ?? []).map(() => ({ t: null, hit: false }));
     this.world = new World({ gravity: new Vec2(0, -T.gravity) });
     this.terrain = new Terrain(this.world, course);
     this.bike = new Bike(this.world, 0, 2);
@@ -197,6 +207,10 @@ export class Game {
     this.crashRequested = null;
     this.startBoost = 0;
     this.startSpin = 0;
+    // 再開した位置より先の動物は、もう一度横切る
+    this.crossing.forEach((c, i) => {
+      if (this.terrain.course.crossings![i].x > x) c.t = null, (c.hit = false);
+    });
     this.flipHold = 0;
     this.climbTime = 9;
     this.slip = 0;
@@ -245,6 +259,7 @@ export class Game {
     }
 
     this.detectLandings();
+    this.updateCrossings(dt);
     this.trackAir();
     this.detectFlip();
     this.stumbleCooldown -= dt;
@@ -345,7 +360,7 @@ export class Game {
       const lvl = this.terrain.waterLevelAt(p.x);
       if (lvl !== null) {
         const depth = Math.min(1, Math.max(0, (lvl - (p.y - GEO.wheelR)) / (GEO.wheelR * 2)));
-        f += T.dragWater * sp * sp * depth * 0.5;
+        f += T.dragWater * sp * sp * depth * 0.5 * (this.terrain.mudPoolAt(p.x) ? T.dragMudPool : 1);
       }
     }
     if (f > 0) {
@@ -464,12 +479,12 @@ export class Game {
       const kick = 0.3 + spin * 0.35 * (0.4 + r() * 0.6);
       const bx = tx * dir;
       const by = ty * dir;
-      if (this.rearInWater) {
+      if (this.rearInWater && !this.terrain.mudPoolAt(p.x)) {
         const wl = lvl!;
         this.particles.spawn(P.Drop, cx, wl, bx * kick + v.x * 0.3, 2 + r() * 3 + speed * 0.15, 0.03 + r() * 0.04, 0.7 + r() * 0.4, C.water + (r() < 0.5 ? 0 : 1));
         if (r() < 0.25)
           this.particles.spawn(P.Mist, cx, wl + 0.1, bx * kick * 0.3, 0.6 + r(), 0.15 + r() * 0.15, 0.6 + r() * 0.5, C.mist, 0.8);
-      } else if (surface === 'mud') {
+      } else if (surface === 'mud' || this.rearInWater) {
         this.particles.spawn(P.Mud, cx, cy + 0.05, bx * kick * 0.9 + (r() - 0.5), by * kick + 1.5 + r() * 3.5, 0.05 + r() * 0.06, 1.2, C.mud + (r() < 0.6 ? 0 : 1));
         if (r() < 0.12) this.dust(cx, cy, bx * kick * 0.3, 0.5, 0.7, C.mud);
       } else {
@@ -478,6 +493,38 @@ export class Game {
           this.particles.spawn(P.Pebble, cx, cy + 0.05, bx * kick * 0.8, by * kick * 0.5 + 2 + r() * 3, 0.03 + r() * 0.035, 1.5, C.dust);
       }
     }
+  }
+
+  /**
+   * コースを横切る動物：バイクが trigger を越えたら奥から走り出し、CROSS_TIME 秒で手前へ抜ける。
+   * コースの上にいるあいだ（奥行き ±0.4）にバイクがその位置を通るとぶつかる（高く飛び越えれば当たらない）
+   */
+  private updateCrossings(dt: number) {
+    const cs = this.terrain.course.crossings;
+    if (!cs) return;
+    const p = this.bike.chassis.getPosition();
+    cs.forEach((c, i) => {
+      const st = this.crossing[i];
+      if (st.t === null) {
+        if (p.x >= c.trigger && p.x < c.x) st.t = 0;
+        return;
+      }
+      st.t += dt;
+      const z = crossingDepth(st.t);
+      if (st.hit || Math.abs(z) > 0.4 || Math.abs(p.x - c.x) > 1.1 || this.crashTimer > 0) return;
+      if (p.y - this.terrain.heightAt(p.x) > 1.7) return; // 上を飛び越えた
+      st.hit = true;
+      // 失速してよろける（クラッシュにはしない）
+      const k = T.animalHitSlow;
+      for (const body of [this.bike.chassis, this.bike.rear, this.bike.front]) {
+        const v = body.getLinearVelocity();
+        body.setLinearVelocity(new Vec2(v.x * k, v.y * k));
+      }
+      this.bike.chassis.setAngularVelocity(this.bike.chassis.getAngularVelocity() + 1.2);
+      this.stumbleCooldown = 0.6;
+      if (this.air) this.air.rough = true;
+      this.events.push({ type: 'animal', kind: c.kind });
+    });
   }
 
   /** スタートダッシュの判定結果を受け取る（GO の瞬間に Race が呼ぶ） */
@@ -522,6 +569,13 @@ export class Game {
 
   private splash(x: number, level: number, vx: number, s: number) {
     const r = this.rng;
+    if (this.terrain.mudPoolAt(x)) {
+      // 泥だまり：重い泥が跳ねる
+      const n = Math.round((10 + s * 50) * T.mudAmount);
+      for (let i = 0; i < n; i++)
+        this.particles.spawn(P.Mud, x + (r() - 0.5) * 0.6, level, vx * (0.15 + r() * 0.4) + (r() - 0.5) * 3 * s, 1.5 + r() * (2 + s * 5), 0.05 + r() * 0.06, 1.2, C.mud + (r() < 0.6 ? 0 : 1));
+      return;
+    }
     const n = Math.round((12 + s * 70) * T.waterAmount);
     for (let i = 0; i < n; i++) {
       const up = 2 + r() * (3 + s * 7);

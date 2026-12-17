@@ -60,6 +60,12 @@ const SURF: Record<Surface, { band: string; top: string }> = {
   mud: { band: '#5e4129', top: '#7d5a3c' },
   water: { band: '#6d5a46', top: '#8a7560' },
 };
+// 森：黒っぽい土と、表面の苔
+const SURF_FOREST: Record<Surface, { band: string; top: string }> = {
+  hard: { band: '#5a4430', top: '#7da244' },
+  mud: { band: '#3f2b1c', top: '#5e4430' },
+  water: { band: '#4a3e30', top: '#6a5a46' },
+};
 
 export function drawTerrain(ctx: CanvasRenderingContext2D, t: Terrain, minX: number, maxX: number, bottom: number, top: number) {
   const i0 = Math.max(0, t.index(minX) - 1);
@@ -69,10 +75,12 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, t: Terrain, minX: num
   for (let i = i0; i <= i1; i++) path.lineTo(t.xs[i], t.ys[i]);
   path.lineTo(t.xs[i1], bottom);
   path.closePath();
+  const forest = t.course.theme === 'forest';
+  const surf = forest ? SURF_FOREST : SURF;
   const g = ctx.createLinearGradient(0, top, 0, bottom);
-  g.addColorStop(0, '#8f6542');
-  g.addColorStop(0.5, '#5b3f2b');
-  g.addColorStop(1, '#2c1f17');
+  g.addColorStop(0, forest ? '#5e4632' : '#8f6542');
+  g.addColorStop(0.5, forest ? '#3b2b1f' : '#5b3f2b');
+  g.addColorStop(1, forest ? '#1c140e' : '#2c1f17');
   ctx.fillStyle = g;
   ctx.fill(path);
 
@@ -87,10 +95,10 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, t: Terrain, minX: num
     ctx.beginPath();
     ctx.moveTo(t.xs[a], t.ys[a]);
     for (let i = a + 1; i <= b; i++) ctx.lineTo(t.xs[i], t.ys[i]);
-    ctx.strokeStyle = SURF[s].band;
+    ctx.strokeStyle = surf[s].band;
     ctx.lineWidth = 0.7;
     ctx.stroke();
-    ctx.strokeStyle = SURF[s].top;
+    ctx.strokeStyle = surf[s].top;
     ctx.lineWidth = 0.14;
     ctx.stroke();
   };
@@ -110,13 +118,14 @@ export function drawWater(ctx: CanvasRenderingContext2D, t: Terrain, minX: numbe
     ctx.lineTo(w.to, w.level);
     for (let i = t.index(w.to); i >= t.index(w.from); i--) ctx.lineTo(t.xs[i], Math.min(w.level, t.ys[i]));
     ctx.closePath();
-    ctx.fillStyle = front ? 'rgba(120,180,215,0.38)' : 'rgba(40,90,125,0.9)';
+    // 深い泥だまりは茶色く濁らせる
+    ctx.fillStyle = w.mud ? (front ? 'rgba(150,112,72,0.6)' : 'rgba(118,84,52,0.97)') : front ? 'rgba(120,180,215,0.38)' : 'rgba(40,90,125,0.9)';
     ctx.fill();
     if (front) {
       ctx.beginPath();
       ctx.moveTo(w.from, w.level);
       for (let x = w.from; x <= w.to; x += 0.5) ctx.lineTo(x, w.level + Math.sin(x * 2.1 + time * 3) * 0.025);
-      ctx.strokeStyle = 'rgba(235,248,255,0.8)';
+      ctx.strokeStyle = w.mud ? 'rgba(205,170,125,0.9)' : 'rgba(235,248,255,0.8)';
       ctx.lineWidth = 0.05;
       ctx.stroke();
     }

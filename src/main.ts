@@ -1,6 +1,6 @@
 import { T } from './config/tuning';
 import { Game, STEP } from './game/game';
-import { testCourse } from './data/courses/test';
+import { COURSES, selectedCourse, selectCourse } from './data/courses';
 import { Camera } from './render/camera';
 import { drawBackground, drawBike, drawProps, drawTerrain, drawWater, type BikePose } from './render/draw';
 import { Rider } from './render/rider';
@@ -20,6 +20,9 @@ import { submit, flushPending } from './net/ranking';
 import { judgeAir, scoreAir } from './game/tricks';
 import { ScoreHud } from './render/scoreHud';
 import { SignPopup } from './render/signPopup';
+import { AnimalsView } from './render/animals';
+import { MonkeyTarzan } from './render/monkey';
+import { drawForestBackground } from './render/forest';
 import { TrickTexts, bakeWord, rankLevel, type TrickRank } from './render/trickText';
 import { GhostView } from './render/ghost';
 
@@ -41,8 +44,8 @@ window.addEventListener('resize', resize);
 resize();
 
 // 地形を変えてバージョンが上がったコースの古い記録は、自己ベストを読む前に片づける
-pruneOldVersions([testCourse.id]);
-const game = new Game(testCourse);
+pruneOldVersions(COURSES.map((c) => c.id));
+const game = new Game(selectedCourse());
 const race = new Race(game);
 const tricks = new TrickTexts();
 const ghostView = new GhostView();
@@ -66,6 +69,19 @@ let screen: 'title' | 'result' | 'other' | null = null;
 let lastRecord: RunRecord | null = null;
 let lastLocalRank: number | null = null;
 const course = game.terrain.course;
+const forest = course.theme === 'forest';
+const animals = new AnimalsView(course, game.terrain);
+const monkey = new MonkeyTarzan(course.monkey ?? []);
+
+/** ほかのコースの自己ベスト（端末に保存したもの） */
+function savedBest(id: string): number | null {
+  try {
+    const o = JSON.parse(localStorage.getItem(`ridgerun.best.${id}`) ?? 'null');
+    return typeof o?.time === 'number' ? o.time : null;
+  } catch {
+    return null;
+  }
+}
 
 function showTitle() {
   screen = 'title';
@@ -86,6 +102,26 @@ function showTitle() {
     onTransfer: () => {
       screen = 'other';
       screens.transfer({ player, onDone: showTitle });
+    },
+    onCourse: () => {
+      screen = 'other';
+      screens.courses({
+        list: COURSES.map((c) => ({
+          id: c.id,
+          name: c.name,
+          desc: c.theme === 'forest' ? '森の中を縫って走る。泥・木の根・倒木・小川、動物たち' : '観客の尾根を走る。登り・ジャンプ・丸太・岩、最後は大ジャンプ',
+          best: c.id === course.id ? race.best?.time ?? null : savedBest(c.id),
+          medals: c.medals,
+          current: c.id === course.id,
+        })),
+        onPick: (i) => {
+          if (COURSES[i].id === course.id) return showTitle();
+          // コースを切り替えたら読み込み直す（コースごとの状態を最初から作り直す）
+          selectCourse(COURSES[i]);
+          location.reload();
+        },
+        onBack: showTitle,
+      });
     },
     onSettings: () => {
       screen = 'other';
@@ -182,6 +218,8 @@ function restart() {
   ghostView.reset();
   tricks.clear();
   signPopup.clear();
+  animals.reset();
+  monkey.reset();
   toast.time = 0;
   split = null;
   resultDelay = 0;
@@ -346,7 +384,7 @@ let split: { index: number; time: number; diff: number | null; age: number } | n
 let resultDelay = 0;
 /** スコア（ジャンプの質でポイント） */
 const scoreHud = new ScoreHud();
-if (debug) Object.assign(window, { __rr: { game, race, tricks, scoreHud } });
+if (debug) Object.assign(window, { __rr: { game, race, tricks, scoreHud, animals, monkey } });
 
 function handleRaceEvents() {
   for (const e of race.events) {
@@ -408,6 +446,7 @@ function handleEvents() {
       case 'air': {
         const j = judgeAir(e);
         if (!j) break;
+        monkey.cheer(); // サルが見ていたら手を叩いて喜ぶ
         if (j.small) {
           // 着地が乱れたフリップ：文字は小さく、得点は半分、コンボは切れたまま
           tricks.show(j.word, j.rank, 40 * hudScale() * 0.6);
@@ -437,6 +476,15 @@ function handleEvents() {
       case 'splash':
         cam.addTrauma(e.s * 0.25);
         audio.splash(e.s);
+        break;
+      case 'animal':
+        // 横切る動物にぶつかった：失速してよろける（クラッシュではない）
+        cam.addTrauma(0.5);
+        rider.stagger();
+        audio.bump();
+        audio.animal(e.kind);
+        tricks.show('OUCH!', 'count', 40 * hudScale() * 0.8);
+        combo = 0;
         break;
       case 'stumble':
         // 転ばないが、グラッと揺れてよろける（文字演出は出さない）
@@ -540,7 +588,8 @@ function frame(now: number) {
 
 function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number) {
   const ppm = H / cam.viewHeight;
-  drawBackground(ctx, W, H, cam.viewX, cam.viewY, ppm);
+  if (forest) drawForestBackground(ctx, W, H, cam.viewX, cam.viewY, ppm, game.time);
+  else drawBackground(ctx, W, H, cam.viewX, cam.viewY, ppm);
 
   ctx.save();
   ctx.translate(W / 2, H / 2);
@@ -555,7 +604,18 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
 
   const bottom = cam.viewY - halfH - 2;
   fireworks.draw(ctx, minX, maxX, t);
-  decor.drawBack(ctx, minX, maxX, bottom, t, pose.cx);
+  decor.drawBack(ctx, minX, maxX, bottom, cam.viewY + halfH, t, pose.cx);
+  if (forest) {
+    // 動物とサル：見えている範囲（と少し外）だけ動かす。止めているあいだは動かさない
+    const adt = paused ? 0 : dt;
+    animals.update(adt, pose.cx, minX, maxX);
+    monkey.update(adt, pose.cx, cam.viewY + H / 2 / ppm, cam.viewHeight, minX, maxX);
+    for (const k of animals.calls) audio.animal(k);
+    animals.calls.length = 0;
+    if (monkey.call) audio.animal('monkey');
+    monkey.call = false;
+    animals.drawBack(ctx, minX, maxX, t, game.crossing);
+  }
   drawWater(ctx, game.terrain, minX, maxX, t, false);
   drawProps(ctx, game.terrain, minX, maxX, 'rock');
   drawTerrain(ctx, game.terrain, minX, maxX, bottom, cam.viewY + halfH);
@@ -568,6 +628,10 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
   drawWater(ctx, game.terrain, minX, maxX, t, true);
   game.particles.draw(ctx, 1, minX, maxX);
   decor.drawFront(ctx, minX, maxX, t);
+  if (forest) {
+    animals.drawFront(ctx, minX, maxX, t, game.crossing);
+    monkey.draw(ctx, minX, maxX, t);
+  }
   ctx.restore();
 
   // ワールド座標 → 画面（カメラの傾きは小さいので無視）

@@ -30,6 +30,12 @@ const css = `
 .rr-table tr.gap td { border: 0; padding: 0; text-align: center; color: rgba(255,255,255,0.5); }
 .rr-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
 .rr-tabs { display: flex; gap: 6px; justify-content: center; margin-bottom: 8px; }
+.rr-courses { display: flex; flex-direction: column; gap: 8px; }
+.rr-course { font: inherit; color: #fff; text-align: left; display: flex; flex-direction: column; gap: 3px; padding: 10px 14px;
+  border-radius: 12px; border: 2px solid transparent; background: #243449; cursor: pointer; touch-action: manipulation; }
+.rr-course b { font-size: 16px; }
+.rr-course.on { border-color: #ff8a1f; }
+.rr-now { display: inline-block; margin-left: 8px; font-size: 11px; font-weight: 800; color: #ff8a1f; }
 .rr-tabs .rr-btn { padding: 6px 12px; font-size: 13px; }
 .rr-tabs .rr-btn.on { background: #2f7bff; }
 .rr-input { font: inherit; font-size: 18px; padding: 8px 10px; border-radius: 8px; border: 2px solid #3d5576; background: #0f1724;
@@ -104,12 +110,13 @@ export class Screens {
     onName: () => void;
     onTransfer: () => void;
     onSettings: () => void;
+    onCourse: () => void;
   }) {
     const p = o.player;
     const el = this.show(`
       <p class="rr-logo">RIDGE RUN</p>
       <div class="rr-sub">オフロードバイク・タイムアタック</div>
-      <div style="margin:10px 0 2px;font-weight:700">コース「${esc(o.course)}」</div>
+      <div style="margin:10px 0 2px;font-weight:700">コース「${esc(o.course)}」 <button class="rr-btn" data-a="course" style="padding:4px 10px;font-size:12px">コースを選ぶ</button></div>
       <div class="rr-sub">自己ベスト ${o.best === null ? '--:--.--' : fmtTime(o.best)}</div>
       <div class="rr-sub" style="margin-top:4px">${p.name ? `<span class="rr-dot" style="background:${PLAYER_COLORS[p.color]}"></span>${esc(p.name)}` : 'プレイヤー名：未登録'}</div>
       <div class="rr-btns">
@@ -125,7 +132,33 @@ export class Screens {
     this.on(el, '[data-a=name]', o.onName);
     this.on(el, '[data-a=transfer]', o.onTransfer);
     this.on(el, '[data-a=settings]', o.onSettings);
+    this.on(el, '[data-a=course]', o.onCourse);
     el.querySelector<HTMLElement>('[data-a=start]')?.focus();
+  }
+
+  // ───────── コース選択 ─────────
+  courses(o: {
+    list: { id: string; name: string; desc: string; best: number | null; medals: { gold: number; silver: number; bronze: number }; current: boolean }[];
+    onPick: (i: number) => void;
+    onBack: () => void;
+  }) {
+    const items = o.list
+      .map(
+        (c, i) => `
+        <button class="rr-course${c.current ? ' on' : ''}" data-i="${i}">
+          <b>${esc(c.name)}</b>${c.current ? '<span class="rr-now">選択中</span>' : ''}
+          <span class="rr-sub">${esc(c.desc)}</span>
+          <span class="rr-sub">自己ベスト ${c.best === null ? '--:--.--' : fmtTime(c.best)} ／ 金 ${fmtTime(c.medals.gold)}・銀 ${fmtTime(c.medals.silver)}・銅 ${fmtTime(c.medals.bronze)}</span>
+        </button>`,
+      )
+      .join('');
+    const el = this.show(`
+      <h2>コースを選ぶ</h2>
+      <div class="rr-courses">${items}</div>
+      <div class="rr-btns"><button class="rr-btn main" data-a="back">もどる</button></div>`);
+    el.querySelectorAll<HTMLElement>('[data-i]').forEach((b) => b.addEventListener('click', () => o.onPick(Number(b.dataset.i))));
+    this.on(el, '[data-a=back]', o.onBack);
+    el.querySelector<HTMLElement>('.rr-course.on')?.focus();
   }
 
   // ───────── 設定 ─────────

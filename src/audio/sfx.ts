@@ -182,6 +182,59 @@ export class AudioSystem {
     for (let i = 0; i < 5; i++) this.burst(t + i * 0.12, 0.14, 'bandpass', 2400 + this.rng() * 600, 8, 0.12);
   }
 
+  /** 高さが変わる音（鳴き声用） */
+  private sweep(t: number, f0: number, f1: number, dur: number, vol: number, type: OscillatorType) {
+    const c = this.ctx!;
+    const o = new OscillatorNode(c, { type, frequency: f0 });
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const g = new GainNode(c, { gain: 0 });
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    o.connect(g).connect(this.sfx);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  /** 動物の鳴き声（どれも合成音。実在の音源は使わない） */
+  animal(kind: 'monkey' | 'deer' | 'boar' | 'rhino' | 'elephant' | 'hippo') {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    switch (kind) {
+      case 'monkey': // キッキッキッ
+        for (let i = 0; i < 4; i++) this.sweep(t + i * 0.09, 1100 + this.rng() * 300, 1500, 0.07, 0.07, 'square');
+        break;
+      case 'deer': // ピャッ
+        this.sweep(t, 1400, 700, 0.18, 0.08, 'triangle');
+        break;
+      case 'boar': // ブフッ
+        this.burst(t, 0.18, 'bandpass', 380, 3, 0.3);
+        this.sweep(t, 140, 90, 0.2, 0.12, 'sawtooth');
+        break;
+      case 'rhino': // フンッ（鼻息）
+        this.burst(t, 0.3, 'lowpass', 700, 0.7, 0.25, 250);
+        break;
+      case 'elephant': // パオーン
+        this.sweep(t, 380, 760, 0.35, 0.09, 'sawtooth');
+        this.sweep(t + 0.35, 760, 560, 0.5, 0.08, 'sawtooth');
+        this.burst(t + 0.4, 0.8, 'highpass', 2500, 0.5, 0.08);
+        break;
+      case 'hippo': // ボフォー
+        this.sweep(t, 110, 80, 0.5, 0.16, 'sawtooth');
+        this.burst(t, 0.4, 'lowpass', 400, 0.8, 0.25);
+        break;
+    }
+  }
+
+  /** 横切る動物にぶつかった：ドスッ */
+  bump() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.thump(t, 120, 50, 0.25, 0.6);
+    this.burst(t, 0.15, 'bandpass', 800, 1.5, 0.3);
+  }
+
   /** カウントダウンのピッ（go で高い音） */
   beep(go: boolean) {
     if (!this.ctx) return;

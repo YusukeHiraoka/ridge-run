@@ -1,4 +1,5 @@
 import { T } from '../config/tuning';
+import { ForestDecor } from './forest';
 import { makeRng } from '../game/rng';
 import type { Terrain } from '../physics/terrain';
 import type { Gate } from '../data/courses/test';
@@ -30,6 +31,8 @@ export class CourseDecor {
   private nobori: { x: number; c1: string; c2: string; r: number }[] = [];
   private markers: { x: number; c: string; r: number }[] = [];
   private stakes: number[] = [];
+  /** 森のコースの木・下草（観客・のぼり旗の代わり） */
+  private forest: ForestDecor | null = null;
 
   constructor(private terrain: Terrain) {
     const r = makeRng(4242);
@@ -52,6 +55,11 @@ export class CourseDecor {
     }
     const inWater = (x: number) => t.waterLevelAt(x) !== null;
     const { start, finish } = t.course;
+    for (let x = start - 30; x < finish + 20; x += 3) if (!inWater(x) && !inWater(x + 3)) this.stakes.push(x);
+    if (t.course.theme === 'forest') {
+      this.forest = new ForestDecor(t, (x) => this.bermAt(x));
+      return;
+    }
     // 大ジャンプのまわりは観客とのぼり旗を倍に（大会のいちばんの見せ場）
     const dense = (x: number) => t.course.wide.some((z) => x > z.from - 10 && x < z.to + 10);
     // 観客（後列→前列の順に並べる：奥から描くため）
@@ -77,7 +85,6 @@ export class CourseDecor {
     for (let x = start - 10; x < finish + 10; x += 5 + r() * 4) {
       if (!inWater(x)) this.markers.push({ x, c: FLAG_COLORS[Math.floor(r() * FLAG_COLORS.length)], r: r() });
     }
-    for (let x = start - 30; x < finish + 20; x += 3) if (!inWater(x) && !inWater(x + 3)) this.stakes.push(x);
   }
 
   private bermAt(x: number) {
@@ -88,7 +95,8 @@ export class CourseDecor {
   }
 
   /** 観客の土手・のぼり旗・観客（地形より奥。最後に空の色をかぶせて薄くする） */
-  drawBack(ctx: CanvasRenderingContext2D, minX: number, maxX: number, bottom: number, time: number, bikeX: number) {
+  drawBack(ctx: CanvasRenderingContext2D, minX: number, maxX: number, bottom: number, top: number, time: number, bikeX: number) {
+    if (this.forest) return this.forest.drawBack(ctx, minX, maxX, bottom, top, time);
     const step = 1;
     const x0 = Math.floor(minX);
     ctx.beginPath();
@@ -155,6 +163,7 @@ export class CourseDecor {
   drawFront(ctx: CanvasRenderingContext2D, minX: number, maxX: number, time: number) {
     ctx.lineCap = 'round';
     this.drawTape(ctx, minX, maxX, -0.95, 0.6, time, 0.07);
+    this.forest?.drawFront(ctx, minX, maxX, time);
   }
 
   /** 杭とテープ。base: 地面からの杭の根元の高さ, h: 杭の高さ */
