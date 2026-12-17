@@ -21,6 +21,7 @@ export interface RankRow {
   bike_id: string;
   created_at: string;
   courses?: number; // 総合だけ
+  by_course?: Record<string, { ms: number; bike: string }>; // 総合だけ：コースID ごとのベスト
 }
 
 const PENDING = 'ridgerun.pending';
@@ -101,7 +102,7 @@ export async function courseRankingWithMe(course: string, id: string) {
 }
 
 export async function overallRankingWithMe(id: string, limit = 50) {
-  const cols = 'rank,player_id,name,color,total_ms,score,bike_id,created_at,courses';
+  const cols = 'rank,player_id,name,color,total_ms,score,bike_id,created_at,courses,by_course';
   type Row = Omit<RankRow, 'time_ms'> & { total_ms: number };
   const fix = (r: Row): RankRow => ({ ...r, time_ms: r.total_ms });
   const [rows, me] = await Promise.all([

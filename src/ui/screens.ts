@@ -4,6 +4,7 @@ import { bikeName } from '../data/bikes';
 import { PLAYER_COLORS, registerName, transferCode, applyTransferCode, type Player } from '../net/player';
 import { courseRankingWithMe, overallRankingWithMe, type RankRow } from '../net/ranking';
 import { online, NetworkError } from '../net/supabase';
+import { COURSES } from '../data/courses';
 
 // タイトル・リザルト・記録・ランキング・名前登録・引き継ぎの画面（HTMLで重ねる。文字入力とスクロールのため）
 
@@ -30,6 +31,10 @@ const css = `
 .rr-table tr.gap td { border: 0; padding: 0; text-align: center; color: rgba(255,255,255,0.5); }
 .rr-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
 .rr-tabs { display: flex; gap: 6px; justify-content: center; margin-bottom: 8px; }
+.rr-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.rr-scroll .rr-table td.c { line-height: 1.15; }
+.rr-scroll .rr-table td.c .rr-sub { display: block; font-size: 10px; }
+.rr-ctitle { font-size: 22px; font-weight: 900; margin: 0 0 8px; color: #ffd58a; }
 .rr-courses { display: flex; flex-direction: column; gap: 8px; }
 .rr-course { font: inherit; color: #fff; text-align: left; display: flex; flex-direction: column; gap: 3px; padding: 10px 14px;
   border-radius: 12px; border: 2px solid transparent; background: #243449; cursor: pointer; touch-action: manipulation; }
@@ -274,6 +279,7 @@ export class Screens {
         <button class="rr-btn ${tab === 'course' ? 'on' : ''}" data-a="course">${esc(o.courseName)}</button>
         <button class="rr-btn ${tab === 'overall' ? 'on' : ''}" data-a="overall">総合（全コースの合計）</button>
       </div>
+      <div class="rr-ctitle">${tab === 'course' ? `コース「${esc(o.courseName)}」` : '総合ランキング'}</div>
       <div class="body"><div class="rr-sub">読み込み中…</div></div>
       <div class="rr-btns"><button class="rr-btn main" data-a="back">もどる</button></div>`);
     this.on(el, '[data-a=back]', o.onBack);
@@ -288,13 +294,30 @@ export class Screens {
     load
       .then(({ rows, me }) => {
         if (this.root !== el) return; // 読み込み中に画面が変わった
-        const line = (r: RankRow) =>
-          `<tr class="${r.player_id === o.player.id ? 'me' : ''}"><td>${r.rank}</td><td class="n"><span class="rr-dot" style="background:${PLAYER_COLORS[r.color] ?? '#fff'}"></span>${esc(r.name)}</td><td>${fmtTime(r.time_ms / 1000)}${r.courses !== undefined ? `<span class="rr-sub">（${r.courses}コース）</span>` : ''}</td><td>${Number(r.score).toLocaleString()}</td><td>${esc(bikeName(r.bike_id))}</td><td>${fmtDate(r.created_at)}</td></tr>`;
+        const who = (r: RankRow) =>
+          `<td>${r.rank}</td><td class="n"><span class="rr-dot" style="background:${PLAYER_COLORS[r.color] ?? '#fff'}"></span>${esc(r.name)}</td>`;
+        const mine = (r: RankRow) => (r.player_id === o.player.id ? 'me' : '');
+        // コース別：順位・名前・タイム・スコア・バイク・日付
+        const courseLine = (r: RankRow) =>
+          `<tr class="${mine(r)}">${who(r)}<td>${fmtTime(r.time_ms / 1000)}</td><td>${Number(r.score).toLocaleString()}</td><td>${esc(bikeName(r.bike_id))}</td><td>${fmtDate(r.created_at)}</td></tr>`;
+        // 総合：順位・名前・コースごとのタイム（走っていなければ —）・合計タイム・合計スコア
+        const overallLine = (r: RankRow) =>
+          `<tr class="${mine(r)}">${who(r)}${COURSES.map((c) => {
+            const b = r.by_course?.[c.id];
+            return `<td class="c">${b ? `${fmtTime(b.ms / 1000)}<span class="rr-sub">${esc(bikeName(b.bike))}</span>` : '—'}</td>`;
+          }).join('')}<td><b>${fmtTime(r.time_ms / 1000)}</b>${r.courses! < COURSES.length ? `<span class="rr-sub">（${r.courses}/${COURSES.length}コース）</span>` : ''}</td><td>${Number(r.score).toLocaleString()}</td></tr>`;
+        const line = tab === 'course' ? courseLine : overallLine;
+        const head =
+          tab === 'course'
+            ? '<th>順位</th><th>名前</th><th>タイム</th><th>スコア</th><th>バイク</th><th>日付</th>'
+            : `<th>順位</th><th>名前</th>${COURSES.map((c) => `<th>${esc(c.name)}</th>`).join('')}<th>合計タイム</th><th>合計スコア</th>`;
+        const cols = tab === 'course' ? 6 : 4 + COURSES.length;
         let html = rows.map(line).join('');
         // 自分が圏外なら一番下に自分の順位を出す
-        if (me && !rows.some((r) => r.player_id === me.player_id)) html += `<tr class="gap"><td colspan="6">⋮</td></tr>${line(me)}`;
+        if (me && !rows.some((r) => r.player_id === me.player_id)) html += `<tr class="gap"><td colspan="${cols}">⋮</td></tr>${line(me)}`;
+        // 縦画面で幅が足りなければ、表だけ横にスクロールできる
         body.innerHTML = rows.length
-          ? `<table class="rr-table"><tr><th>順位</th><th>名前</th><th>${tab === 'course' ? 'タイム' : '合計タイム'}</th><th>スコア</th><th>バイク</th><th>日付</th></tr>${html}</table>`
+          ? `<div class="rr-scroll"><table class="rr-table"><tr>${head}</tr>${html}</table></div>`
           : '<div class="rr-sub">まだだれも記録していません。一番乗りのチャンス！</div>';
         if (!me) body.insertAdjacentHTML('beforeend', `<div class="rr-sub" style="margin-top:6px">${o.player.name ? 'あなたはまだこのランキングに記録がありません' : 'ゴール後の「ランキングに送信」で参加できます'}</div>`);
       })

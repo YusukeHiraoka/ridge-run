@@ -78,8 +78,9 @@ select
 from public.times t
 join public.players p on p.id = t.player_id;
 
--- 総合：走ったコース数が多い順 → 今のバージョンの全コースのベストの合計が短い順
-create or replace view public.overall_ranking with (security_invoker = true) as
+-- 総合：走ったコース数が多い順 → 今のバージョンの全コースのベストの合計が短い順。by_course はコースごとのタイムとバイク
+drop view if exists public.overall_ranking;
+create view public.overall_ranking with (security_invoker = true) as
 select
   rank() over (order by count(*) desc, sum(t.time_ms)) as rank,
   p.id as player_id, p.name, p.color,
@@ -87,7 +88,8 @@ select
   sum(t.time_ms)::bigint as total_ms,
   sum(t.score)::bigint as score,
   (array_agg(t.bike_id order by t.created_at desc))[1] as bike_id,
-  max(t.created_at) as created_at
+  max(t.created_at) as created_at,
+  jsonb_object_agg(t.course_id, jsonb_build_object('ms', t.time_ms, 'bike', t.bike_id)) as by_course
 from public.times t
 join public.players p on p.id = t.player_id
 join public.course_limits l on l.course_id = t.course_id and l.active
