@@ -133,11 +133,11 @@ function build(): CourseData {
   flat(10);
 
   // ① 急な登り坂：全開だとフロントが上がりすぎてループアウト
-  const climb = obstacle({ id: 'climb', name: '急な登り坂', sign: '登りは前傾（↑）', tip: 'アクセルを開けたまま前傾（↑）を押し続ける。前輪が浮いてきたらアクセルを少し戻す。頂上を越えるときも前傾のまま' }, 26);
+  const climb = obstacle({ id: 'climb', name: '急な登り坂', sign: '登りは前傾！', tip: 'アクセルを開けたまま前傾（↑）を押し続ける。前輪が浮いてきたらアクセルを少し戻す。頂上を越えるときも前傾のまま' }, 26);
   climb.marks.push(x);
   seg(11.5, (t) => 5.5 * smooth(t), 0.3);
   // ② ドロップオフ：登った先の台から飛び降りる
-  const drop = obstacle({ id: 'drop', name: 'ドロップオフ', sign: '飛び降りは後傾（↓）', tip: '台の端の1〜2m手前から後傾（↓）を押したまま落ちる。ゆっくり転がり落ちると前に回るので、時速25〜35kmで' }, 9);
+  const drop = obstacle({ id: 'drop', name: 'ドロップオフ', sign: '飛び降りは\n後傾！', tip: '台の端の1〜2m手前から後傾（↓）を押したまま落ちる。ゆっくり転がり落ちると前に回るので、時速25〜35kmで' }, 9);
   drop.marks.push(x);
   marshals.push(x - 0.8);
   wall(-2.2, 0.4);
@@ -146,7 +146,7 @@ function build(): CourseData {
   flat(10);
 
   // ③ ウープス：細かいコブの連続
-  const whoops = obstacle({ id: 'whoops', name: 'ウープス', sign: 'コブはアクセルを緩めて', tip: 'アクセルを開け閉めして時速15〜35kmに抑える。全開だと跳ねて前から落ちる' }, 16);
+  const whoops = obstacle({ id: 'whoops', name: 'ウープス', sign: 'コブは\nアクセル控えめ', tip: 'アクセルを開け閉めして時速15〜35kmに抑える。全開だと跳ねて前から落ちる' }, 16);
   whoops.marks.push(x);
   bumps(9, 3.4, 0.45);
   whoops.marks.push(x);
@@ -161,7 +161,7 @@ function build(): CourseData {
   flat(10);
 
   // ④ 丸太ゾーン：転がる丸太 → 丸太の山（下2本・上1本）→ 沈む丸太2本
-  const logz = obstacle({ id: 'logzone', name: '丸太ゾーン', sign: '丸太の山は飛ぶか、乗り越えるか', tip: '転がる丸太はゆっくり後傾で前輪を乗せる。丸太の山は、手前の土の台から時速25kmくらいで飛び越えるか、ゆっくり台に乗ってから前輪を上げて山を越える。沈む丸太は前輪を上げてポンと越える' }, 16);
+  const logz = obstacle({ id: 'logzone', name: '丸太ゾーン', sign: '丸太の山は\n飛ぶか乗るか', tip: '転がる丸太はゆっくり後傾で前輪を乗せる。丸太の山は、手前の土の台から時速25kmくらいで飛び越えるか、ゆっくり台に乗ってから前輪を上げて山を越える。沈む丸太は前輪を上げてポンと越える' }, 16);
   // 転がる丸太：浅いくぼみの中に置く（押すと転がって、また戻ってくる）
   ease(1.4, -0.14);
   flat(2);
@@ -193,7 +193,7 @@ function build(): CourseData {
   flat(8);
 
   // ④ 泥の登り坂：開けすぎると空転して登れない
-  const mud = obstacle({ id: 'mudclimb', name: '泥の登り坂', sign: '泥の登りは開けすぎない', tip: '泥の手前で時速35〜40kmまで勢いをつけ、坂ではアクセルを開け閉め（ポンポン）して空転させない' }, 26);
+  const mud = obstacle({ id: 'mudclimb', name: '泥の登り坂', sign: '泥の登りは\n開けすぎない', tip: '泥の手前で時速35〜40kmまで勢いをつけ、坂ではアクセルを開け閉め（ポンポン）して空転させない' }, 26);
   mud.marks.push(x);
   const mudFrom = x - 4;
   ease(24, 5.8);
@@ -203,7 +203,7 @@ function build(): CourseData {
   flat(10);
 
   // ⑤ 着地が下り坂のジャンプ
-  const downJump = obstacle({ id: 'downjump', name: '下り着地のジャンプ', sign: '空中で坂に合わせる', tip: '時速40kmくらいで踏み切り、空中で前傾（↑）して車体を下り坂に合わせる。速すぎると坂の下の平地に叩きつけられる' }, 22);
+  const downJump = obstacle({ id: 'downjump', name: '下り着地のジャンプ', sign: '空中で\n坂に合わせる', tip: '時速40kmくらいで踏み切り、空中で前傾（↑）して車体を下り坂に合わせる。速すぎると坂の下の平地に叩きつけられる' }, 22);
   gates.push({ x: x - 2, kind: 'jump', title: 'KORU ENERGY', sub: 'DOWNHILL AIR' });
   ramp(5, 1.8);
   downJump.marks.push(x);
@@ -211,7 +211,7 @@ function build(): CourseData {
   flat(14);
 
   // ⑥ 丸太と岩
-  const logs = obstacle({ id: 'logs', name: '丸太と岩', sign: '後傾＋アクセルで前輪を上げる', tip: '時速15kmくらいでゆっくり近づき、丸太の1mほど手前で後傾＋アクセルで前輪を上げる。前輪が乗ったら前傾' }, 10);
+  const logs = obstacle({ id: 'logs', name: '丸太と岩', sign: '丸太は\n前輪を上げる', tip: '時速15kmくらいでゆっくり近づき、丸太の1mほど手前で後傾＋アクセルで前輪を上げる。前輪が乗ったら前傾' }, 10);
   logs.marks.push(x);
   log(0.5, 0.5);
   flat(7);
@@ -223,7 +223,7 @@ function build(): CourseData {
   flat(12);
 
   // ⑧ ロックガーデン：大小の岩。ラインを選び、跳ねるバイクをアクセルと体重移動で抑える
-  const rocks = obstacle({ id: 'rocks', name: 'ロックガーデン', sign: '岩は一定の速さで、前輪を軽く', tip: '時速15kmくらいを保ち、少し後傾して前輪を軽くする。大きな岩の手前では後傾＋アクセルで前輪を上げ、乗ったら前傾。速すぎると跳ねて前に回る' }, 14);
+  const rocks = obstacle({ id: 'rocks', name: 'ロックガーデン', sign: '岩は\n一定の速さで', tip: '時速15kmくらいを保ち、少し後傾して前輪を軽くする。大きな岩の手前では後傾＋アクセルで前輪を上げ、乗ったら前傾。速すぎると跳ねて前に回る' }, 14);
   // 小さな岩は3〜4個ずつ寄せて置き、かたまりの間は平らな地面を1.4〜1.6mあける。
   // 間が1m前後だとタイヤ（直径72cm）が2つの岩の間にはまって動けなくなるため
   const rockLine = (len: number, rMin: number, rMax: number, outK: number) => {
@@ -253,7 +253,7 @@ function build(): CourseData {
   flat(12);
 
   // ⑦ ステップアップ：高い段差を登る
-  const step = obstacle({ id: 'stepup', name: 'ステップアップ', sign: '段差は手前で後傾→前傾', tip: '時速15〜20kmで近づき、段差の1.5mほど手前で後傾＋アクセルで前輪を上げる。前輪が乗ったらすぐ前傾' }, 12);
+  const step = obstacle({ id: 'stepup', name: 'ステップアップ', sign: '段差は\n後傾→前傾', tip: '時速15〜20kmで近づき、段差の1.5mほど手前で後傾＋アクセルで前輪を上げる。前輪が乗ったらすぐ前傾' }, 12);
   step.marks.push(x);
   marshals.push(x - 4);
   wall(0.7, 0.5);
@@ -265,7 +265,7 @@ function build(): CourseData {
   flat(10);
 
   // ⑧ キッカー：急角度の小さな踏み切り。前に回りやすい
-  const kick = obstacle({ id: 'kicker', name: 'キッカー', sign: 'キッカーは後傾で抑える', tip: '時速40kmくらいで、踏み切りの手前から後傾（↓）。空中で前に回りすぎたらさらに後傾。時速30kmより遅いと先の溝に落ちる' }, 20);
+  const kick = obstacle({ id: 'kicker', name: 'キッカー', sign: 'キッカーは\n後傾で抑える', tip: '時速40kmくらいで、踏み切りの手前から後傾（↓）。空中で前に回りすぎたらさらに後傾。時速30kmより遅いと先の溝に落ちる' }, 20);
   gates.push({ x: x - 2, kind: 'jump', title: 'MOGURA TIRES', sub: 'KICKER' });
   kicker(2.6, 1.15);
   kick.marks.push(x);
@@ -276,7 +276,7 @@ function build(): CourseData {
   flat(22);
 
   // ⑨ ダブル → トリプル：下り坂で勢いがつくので、ブレーキで速さを合わせる
-  const triple = obstacle({ id: 'triple', name: 'ダブル＆トリプル', sign: '速さを合わせて飛ぶ（ブレーキも）', tip: '下り坂でブレーキをかけて時速40〜65km（目安50km）に抑えてから飛ぶ。空中では着地の斜面に車体を合わせる' }, 4);
+  const triple = obstacle({ id: 'triple', name: 'ダブル＆トリプル', sign: 'ブレーキで\n速さを合わせる', tip: '下り坂でブレーキをかけて時速40〜65km（目安50km）に抑えてから飛ぶ。空中では着地の斜面に車体を合わせる' }, 4);
   marshals.push(x + 6);
   ease(36, -9);
   flat(6);
@@ -295,7 +295,7 @@ function build(): CourseData {
   flat(16);
 
   // ⑫ 大ジャンプ：長い下り → 大きな踏み切り → 長い滞空 → 遠くの下り坂に着地
-  const big = obstacle({ id: 'bigjump', name: '大ジャンプ', sign: '大ジャンプは速さを合わせて', tip: '下りでブレーキを使って時速60kmくらいに合わせて踏み切る。空中で着地の下り坂に車体を合わせる。余裕があれば後傾でバク転（大きな得点）' }, 10);
+  const big = obstacle({ id: 'bigjump', name: '大ジャンプ', sign: '大ジャンプは\n速さを合わせて', tip: '下りでブレーキを使って時速60kmくらいに合わせて踏み切る。空中で着地の下り坂に車体を合わせる。余裕があれば後傾でバク転（大きな得点）' }, 10);
   const wideFrom = x;
   ease(48, -15);
   flat(8);

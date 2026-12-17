@@ -4,7 +4,7 @@ import { testCourse } from './data/courses/test';
 import { Camera } from './render/camera';
 import { drawBackground, drawBike, drawProps, drawTerrain, drawWater, type BikePose } from './render/draw';
 import { Rider } from './render/rider';
-import { CourseDecor } from './render/course';
+import { CourseDecor, signWidth } from './render/course';
 import { Fireworks } from './render/fireworks';
 import { makeRng } from './game/rng';
 import { AudioSystem } from './audio/sfx';
@@ -19,6 +19,7 @@ import { loadPlayer } from './net/player';
 import { submit, flushPending } from './net/ranking';
 import { judgeAir, scoreAir } from './game/tricks';
 import { ScoreHud } from './render/scoreHud';
+import { SignPopup } from './render/signPopup';
 import { TrickTexts, bakeWord, rankLevel, type TrickRank } from './render/trickText';
 import { GhostView } from './render/ghost';
 
@@ -180,6 +181,7 @@ function restart() {
   rider.snap();
   ghostView.reset();
   tricks.clear();
+  signPopup.clear();
   toast.time = 0;
   split = null;
   resultDelay = 0;
@@ -229,12 +231,42 @@ const showToast = (text: string, time = 1.2) => (toast = { text, time });
 // 看板（操作のヒント）は一度通り過ぎたら二度と出さない
 const SIGNS_KEY = 'ridgerun.signsSeen';
 const signsSeen = new Set<string>(JSON.parse(localStorage.getItem(SIGNS_KEY) ?? '[]'));
+const signPopup = new SignPopup();
+const markSign = (id: string) => {
+  signsSeen.add(id);
+  localStorage.setItem(SIGNS_KEY, JSON.stringify([...signsSeen]));
+};
 function updateSigns(x: number) {
-  for (const o of game.terrain.course.obstacles)
-    if (o.sign && !signsSeen.has(o.id) && x > o.at + 8) {
-      signsSeen.add(o.id);
-      localStorage.setItem(SIGNS_KEY, JSON.stringify([...signsSeen]));
+  // 見えないうちに通り過ぎた看板（チェックポイントから先で再開したときなど）は、読んだことにする
+  for (const o of game.terrain.course.obstacles) if (o.sign && !signsSeen.has(o.id) && x > o.at + 8) markSign(o.id);
+}
+/** 看板が画面の右から見えてきたら、画面の上へ飛ばして読めるようにする（コース上の看板は消える） */
+/**
+ * 看板の置き場所（画面のピクセル）。上：HUD の下。下：タッチ端末では操作ボタンのあいだ
+ * （ボタンの位置は ui/input.ts と同じ。あいだが狭い縦画面ではボタンの上）
+ */
+function signSlots(hudBottom: number) {
+  const cw = W / dpr,
+    ch = H / dpr;
+  const top = { x: W / 2, y: hudBottom };
+  if (!input.isTouch) return { top, bottom: { x: W / 2, y: (ch - 20 - safe.b) * dpr }, maxW: W * 0.6 };
+  const gapL = 226 + safe.l,
+    gapR = cw - 240 - safe.r;
+  if (gapR - gapL >= 260) return { top, bottom: { x: ((gapL + gapR) / 2) * dpr, y: (ch - 12 - safe.b) * dpr }, maxW: Math.min(W * 0.6, (gapR - gapL) * dpr) };
+  return { top, bottom: { x: W / 2, y: (ch - 150 - safe.b) * dpr }, maxW: W * 0.6 };
+}
+function popSigns(toScreen: (x: number, y: number) => number[], bikeX: number, ppm: number) {
+  if (race.state !== 'racing' || paused || screen) return;
+  for (const o of game.terrain.course.obstacles) {
+    if (!o.sign || signsSeen.has(o.id)) continue;
+    const sx = o.at + 3.5; // コース上の看板の位置（course.ts と同じ）
+    const [px, py] = toScreen(sx, game.terrain.heightAt(sx) + 0.3 + 1.65);
+    if (px < W * 0.95 && bikeX < sx + 1) {
+      markSign(o.id);
+      signPopup.start(o.sign, px, py, signWidth(o.sign) * ppm);
+      break;
     }
+  }
 }
 debug?.addButton('看板を戻す', () => {
   signsSeen.clear();
@@ -547,7 +579,15 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
     ctx.fillStyle = 'rgba(225,245,255,0.75)';
     ctx.fillText('BEST', gx, gy);
   }
-  if (screen !== 'title') drawHud(dt);
+  popSigns(toScreen, pose.cx, ppm);
+  const hudBottom = screen !== 'title' ? drawHud(dt) : 0;
+  if (screen !== 'title') {
+    // ライダーとバイク（少し余裕をもたせる）
+    const [ax0, ay0] = toScreen(pose.cx - 2.2, pose.cy + 3.2);
+    const [ax1, ay1] = toScreen(pose.cx + 2.2, pose.cy - 0.8);
+    const k = Math.max(0.85, Math.min(1.5, Math.min(W, H) / dpr / 400)) * dpr;
+    signPopup.draw(ctx, paused ? 0 : dt, k, t, signSlots(hudBottom), { x0: ax0, y0: ay0, x1: ax1, y1: ay1 });
+  }
   // バイクの少し上・少し後ろに出して、進む方向の視界をふさがない
   const [tx, ty] = toScreen(pose.cx - 0.8, pose.cy + 2.9);
   bikeScreen = toScreen(pose.cx, pose.cy + 1.2);
@@ -558,7 +598,7 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
 function drawHud(dt: number) {
   const s = H / 400; // スマホ横画面（高さ約400px）を基準にした文字の大きさ
   const bike = game.bike;
-  drawRaceHud(ctx, W, H, dpr, safe, input.isTouch, {
+  const hudBottom = drawRaceHud(ctx, W, H, dpr, safe, input.isTouch, {
     time: race.state === 'countdown' ? 0 : race.result?.time ?? race.time,
     best: race.best?.time ?? null,
     medals: course.medals,
@@ -606,6 +646,7 @@ function drawHud(dt: number) {
     msg('横にすると遊びやすいよ', 72 * s);
     ctx.globalAlpha = 1;
   }
+  return hudBottom;
 }
 
 let rotateHint = 0;

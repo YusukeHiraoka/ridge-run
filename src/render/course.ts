@@ -262,8 +262,13 @@ function drawCheckpoint(ctx: CanvasRenderingContext2D, x: number, y: number, tim
 }
 
 /** 操作のヒントの看板（黄色い板に黒い文字） */
+/** コースに立つ看板の幅（m）。text は「\n」で2行まで */
+export const signWidth = (text: string) => Math.max(2.4, Math.max(...text.split('\n').map((l) => l.length)) * 0.34 + 0.5);
+
 function drawSign(ctx: CanvasRenderingContext2D, x: number, y: number, text: string) {
-  const w = Math.max(2.4, text.length * 0.34 + 0.5);
+  const lines = text.split('\n');
+  const w = signWidth(text);
+  const extra = (lines.length - 1) * 0.4; // 2行なら板を上に高くする
   ctx.strokeStyle = '#6b5a44';
   ctx.lineWidth = 0.08;
   ctx.beginPath();
@@ -273,10 +278,10 @@ function drawSign(ctx: CanvasRenderingContext2D, x: number, y: number, text: str
   ctx.lineTo(x + w * 0.35, y + 1.5);
   ctx.stroke();
   ctx.fillStyle = '#1b1b1f';
-  ctx.fillRect(x - w / 2 - 0.06, y + 1.24, w + 0.12, 0.82);
+  ctx.fillRect(x - w / 2 - 0.06, y + 1.24, w + 0.12, 0.82 + extra);
   ctx.fillStyle = '#ffd23f';
-  ctx.fillRect(x - w / 2, y + 1.3, w, 0.7);
-  label(ctx, text, x, y + 1.65, 0.34, '#1b1b1f', w - 0.2);
+  ctx.fillRect(x - w / 2, y + 1.3, w, 0.7 + extra);
+  lines.forEach((l, i) => label(ctx, l, x, y + 1.65 + extra - i * 0.4, 0.34, '#1b1b1f', w - 0.2));
 }
 
 /** ワールド座標（y上向き）に文字を描く */

@@ -35,6 +35,7 @@ export interface HudState {
   split: { index: number; total: number; time: number; diff: number | null; age: number } | null;
 }
 
+/** 上部の表示（タイム・区間タイム）の下端を返す（画面のピクセル） */
 export function drawRaceHud(ctx: CanvasRenderingContext2D, W: number, H: number, dpr: number, safe: Insets, touch: boolean, s: HudState) {
   const cw = W / dpr;
   const ch = H / dpr;
@@ -116,4 +117,6 @@ export function drawRaceHud(ctx: CanvasRenderingContext2D, W: number, H: number,
     ctx.fillText(`${MEDAL_NAME[next]} ${fmtTime(s.medals[next])}`, lx + 14 * k, top + 29 * k);
   }
   ctx.restore();
+  // 区間タイムの行（出ていなくても場所を空けておく）の下まで
+  return (top + th + 13 * k + 14 * k) * dpr;
 }
