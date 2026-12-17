@@ -109,6 +109,24 @@ const css = `
   .rr-title .rr-menu .rr-btn { width: min(280px, 38vw); }
 }
 @media (max-height: 420px) { .rr-title .logo canvas { max-height: 30vh; } .rr-how { font-size: 13px; line-height: 1.45; } }
+.rr-ov.rr-credov { background: linear-gradient(rgba(6,10,18,0.5), rgba(6,10,18,0.15) 62%, rgba(6,10,18,0)); align-items: flex-start; touch-action: none; }
+.rr-cred { position: absolute; left: 0; right: 0; top: 0; height: 48%; overflow: hidden; pointer-events: none;
+  -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 84%, transparent); mask-image: linear-gradient(transparent, #000 14%, #000 84%, transparent); }
+.rr-roll { position: absolute; left: 0; right: 0; top: 0; text-align: center; will-change: transform;
+  text-shadow: 0 0 4px #000, 0 2px 6px rgba(0,0,0,0.8); -webkit-text-stroke: 3px rgba(0,0,0,0.55); paint-order: stroke fill; }
+.rr-roll .h { font-size: 15px; font-weight: 800; color: #ffd58a; letter-spacing: 2px; margin-top: 34px; }
+.rr-roll .n { font-size: 24px; font-weight: 900; margin-top: 4px; }
+.rr-roll .s { font-size: 12px; color: rgba(255,255,255,0.8); font-weight: 700; }
+.rr-roll .lib { margin-top: 6px; }
+.rr-roll .lib b { font-size: 18px; }
+.rr-roll canvas { display: block; margin: 0 auto; }
+.rr-roll .bike { margin-top: 10px; }
+.rr-roll .bike canvas { animation: rr-pass 6s linear infinite; }
+@keyframes rr-pass { from { transform: translateX(34vw); } to { transform: translateX(-34vw); } }
+.rr-roll .logo canvas, .rr-roll .thanks canvas { max-width: 86vw; height: auto; }
+.rr-skip { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); z-index: 2; }
+.rr-credhint { position: fixed; bottom: calc(8px + env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center; font-size: 11px; color: rgba(255,255,255,0.6); text-shadow: 0 1px 2px #000; }
+@media (max-height: 420px) { .rr-roll .n { font-size: 19px; } .rr-roll .h { margin-top: 26px; } }
 @media (max-height: 420px) { .rr-menu { gap: 6px; } .rr-menu .rr-btn { min-height: 40px; font-size: 15px; } }
 @media (max-height: 420px) { .rr-time { font-size: 32px; } .rr-logo { font-size: 42px; } .rr-panel { padding: 10px 14px; } }
 `;
@@ -124,6 +142,23 @@ const fmtDate = (iso: string) => {
   const d = new Date(iso);
   return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
+
+/** バイクの絵（止まった姿）を描いたキャンバス。クレジットで使う */
+function bikePortrait(id: BikeId, w: number, h: number) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const cv = document.createElement('canvas');
+  cv.width = w * dpr;
+  cv.height = h * dpr;
+  cv.style.cssText = `width:${w}px;height:${h}px`;
+  const c = cv.getContext('2d')!;
+  const ppm = Math.min(cv.width / 2.9, cv.height / 2.2);
+  c.setTransform(ppm, 0, 0, -ppm, cv.width / 2, cv.height / 2 + 0.05 * ppm);
+  const r = { x: GEO.rearAxle.x, y: GEO.rearAxle.y + 0.05 };
+  const f = { x: GEO.frontAxle.x, y: GEO.frontAxle.y + 0.05 };
+  const pose: BikePose = { cx: 0, cy: 0, ca: 0, rx: r.x, ry: r.y, ra: 0, fx: f.x, fy: f.y, fa: 0, rearSpin: 0, frontSpin: 0, lean: 0, squat: 0 };
+  drawBike(c, pose, new Rider().update(0, 0, 0), 0, BIKES[id].look);
+  return cv;
+}
 
 /** 文字を HTML として安全に入れる */
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -257,6 +292,80 @@ export class Screens {
     this.on(el, '[data-a=credits]', o.onCredits);
     this.on(el, '[data-a=name]', o.onName);
     this.menuKeys(el);
+  }
+
+  // ───────── クレジット（エンドロール） ─────────
+  /** 文字が下から上へ流れる。押しているあいだ速くなる。最後の THANK YOU で止まって onExit */
+  credits(o: { logo: HTMLCanvasElement; thanks: HTMLCanvasElement; onExit: () => void }) {
+    const lib = (name: string, lic: string, note = '') => `<div class="lib"><b>${name}</b><div class="s">${lic}${note ? ` ／ ${note}` : ''}</div></div>`;
+    const el = this.show(
+      `
+      <div class="rr-cred"><div class="rr-roll">
+        <div class="logo"></div>
+        <div class="h">制作</div><div class="n">ゆうてん</div>
+        <div class="h">ゲームデザイン・コース設計</div><div class="n">ゆうてん</div>
+        <div class="h">使用ライブラリ</div>
+        ${lib('Planck.js', 'MIT License', '物理エンジン')}
+        ${lib('Vite', 'MIT License', 'ビルド')}
+        ${lib('TypeScript', 'Apache License 2.0')}
+        ${lib('Supabase', 'Apache License 2.0', 'オンラインランキングのサーバー')}
+        <div class="h">フォント</div>
+        ${lib('Anton', 'SIL Open Font License 1.1', 'Google Fonts')}
+        ${lib('日本語の文字', '端末に入っているフォント（ヒラギノ角ゴシック・Noto Sans JP など）')}
+        <div class="h">登場したバイク</div>
+        ${BIKE_IDS.map((id) => `<div class="bike" data-b="${id}"></div><div class="n">${esc(BIKES[id].name)}</div><div class="s">${esc(BIKES[id].kind)}</div>`).join('')}
+        <div class="h">Special Thanks</div><div class="n">遊んでくれたみんな</div>
+        <div class="thanks" style="margin-top:60px"></div>
+      </div></div>
+      <button class="rr-btn rr-skip" data-a="skip">スキップ ›</button>
+      <div class="rr-credhint">${'ontouchstart' in window ? '画面を押しているあいだ早送り' : 'キーを押しているあいだ早送り ／ Esc でスキップ'}</div>`,
+      'title',
+    );
+    el.className = 'rr-ov rr-credov';
+    const roll = el.querySelector<HTMLElement>('.rr-roll')!;
+    const box = el.querySelector<HTMLElement>('.rr-cred')!;
+    el.querySelector('.logo')!.appendChild(o.logo);
+    el.querySelector('.thanks')!.appendChild(o.thanks);
+    el.querySelectorAll<HTMLElement>('[data-b]').forEach((d) => d.appendChild(bikePortrait(d.dataset.b as BikeId, 170, 84)));
+    let fast = false;
+    let done = false;
+    const exit = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('keyup', onUp, true);
+      o.onExit();
+    };
+    this.on(el, '[data-a=skip]', exit);
+    el.addEventListener('pointerdown', (e) => !(e.target as HTMLElement).closest('button') && (fast = true));
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, () => (fast = false));
+    // 画面の中のキーはゲームに渡さないので、先（キャプチャ）で受け取る
+    const onKey = (e: KeyboardEvent) => {
+      if (this.root !== el) return;
+      if (e.key === 'Escape') exit();
+      else fast = true;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const onUp = () => (fast = false);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('keyup', onUp, true);
+    let y = box.clientHeight; // 下の端から出てくる
+    let hold = 0;
+    let last = performance.now();
+    const thanks = el.querySelector<HTMLElement>('.thanks')!;
+    const step = (now: number) => {
+      if (this.root !== el || done) return;
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      // THANK YOU の真ん中が流れる範囲の真ん中に来たら止めて、少し見せてから戻る
+      const stopAt = box.clientHeight / 2 - (thanks.offsetTop + thanks.offsetHeight / 2);
+      if (y > stopAt) y = Math.max(stopAt, y - dt * (fast ? 260 : 34));
+      else if ((hold += dt) > 3.5) return exit();
+      roll.style.transform = `translateY(${y}px)`;
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
 
   // ───────── 遊び方・操作方法 ─────────

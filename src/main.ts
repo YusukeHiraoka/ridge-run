@@ -1,7 +1,8 @@
-import { T, bikeStat, type BikeId } from './config/tuning';
+import { T, bikeStat, BIKE_IDS, type BikeId } from './config/tuning';
 import { BIKES, bikeInfo, selectedBike, selectBike } from './data/bikes';
 import { Game, STEP } from './game/game';
 import { COURSES, selectedCourse, selectCourse } from './data/courses';
+import type { CourseData } from './data/courses/types';
 import { Camera } from './render/camera';
 import { drawBackground, drawBike, drawProps, drawTerrain, drawWater, type BikePose } from './render/draw';
 import { Rider } from './render/rider';
@@ -48,7 +49,23 @@ resize();
 
 // 地形を変えてバージョンが上がったコースの古い記録は、自己ベストを読む前に片づける
 pruneOldVersions(COURSES.map((c) => c.id));
-const game = new Game(selectedCourse(), selectedBike());
+// ── シーン：コースごとのゲーム・景色・動物・サル。ふだんは選んだコースだけ。クレジットでは景色を順に切り替える ──
+interface Scene {
+  game: Game;
+  decor: CourseDecor;
+  forest: boolean;
+  animals: AnimalsView;
+  monkey: MonkeyTarzan;
+}
+function makeScene(c: CourseData, bike: BikeId): Scene {
+  const g = new Game(c, bike);
+  return { game: g, decor: new CourseDecor(g.terrain), forest: c.theme === 'forest', animals: new AnimalsView(c, g.terrain), monkey: new MonkeyTarzan(c.monkey ?? []) };
+}
+const home = makeScene(selectedCourse(), selectedBike());
+let { game, decor, forest, animals, monkey } = home;
+function useScene(sc: Scene) {
+  ({ game, decor, forest, animals, monkey } = sc);
+}
 const race = new Race(game);
 const tricks = new TrickTexts();
 const ghostView = new GhostView();
@@ -56,7 +73,6 @@ const cam = new Camera();
 const audio = new AudioSystem();
 const input = new Input();
 const rider = new Rider();
-const decor = new CourseDecor(game.terrain);
 const fireworks = new Fireworks();
 fireworks.onLaunch = () => audio.fireworkLaunch();
 fireworks.onBurst = (p) => audio.fireworkBoom(p);
@@ -70,10 +86,7 @@ const player = loadPlayer();
 let screen: 'title' | 'result' | 'bikes' | 'pause' | 'other' | null = null;
 let lastRecord: RunRecord | null = null;
 let lastLocalRank: number | null = null;
-const course = game.terrain.course;
-const forest = course.theme === 'forest';
-const animals = new AnimalsView(course, game.terrain);
-const monkey = new MonkeyTarzan(course.monkey ?? []);
+const course = game.terrain.course; // レースのコース（クレジットで景色を切り替えても変わらない）
 
 /** ほかのコースの自己ベスト（端末に保存したもの） */
 function savedBest(id: string): number | null {
@@ -90,9 +103,11 @@ const menuOpen = () => screen === 'title' || screen === 'bikes' || demo !== null
 
 // ── デモ走行（タイトルの背景）：自動運転で走り続ける。看板・スコア・記録には影響させない ──
 let demo: Autopilot | null = null;
-function startDemo() {
-  demo = new Autopilot(course, { flips: DEMO_FLIPS });
+/** from：走り始める位置（クレジットでは見どころの手前から） */
+function startDemo(from?: number) {
+  demo = new Autopilot(game.terrain.course, { flips: DEMO_FLIPS });
   game.restart();
+  if (from !== undefined) game.respawn(from);
   demo.reset(game);
   fireworks.clear();
   animals.reset();
@@ -101,6 +116,54 @@ function startDemo() {
   snapshot(prev);
   snapshot(curr);
   cam.snap(curr[0], curr[1]);
+}
+
+// ── クレジット：背景で景色（コース）とバイクを順に切り替えながら、デモ走行を続ける ──
+/** コースごとの見どころの少し手前から走り始める（障害物のID） */
+const CREDIT_FROM: Record<string, string> = { ridge: 'kicker', forest: 'f-gully' };
+const CREDIT_SCENE_TIME = 24; // 1つの景色を見せる長さ（秒）
+const sceneCache = new Map<string, Scene>([[home.game.terrain.course.id, home]]);
+let credits: { i: number; t: number; fw: number } | null = null;
+function playCreditScene(i: number) {
+  credits = { i, t: 0, fw: 4 };
+  const c = COURSES[i % COURSES.length];
+  let sc = sceneCache.get(c.id);
+  if (!sc) sceneCache.set(c.id, (sc = makeScene(c, BIKE_IDS[i % BIKE_IDS.length])));
+  useScene(sc);
+  game.setBike(BIKE_IDS[i % BIKE_IDS.length]); // 景色ごとにバイクも替える
+  const o = c.obstacles.find((q) => q.id === CREDIT_FROM[c.theme ?? 'ridge']);
+  startDemo(o ? o.at - 25 : undefined);
+  audio.ambience(forest ? 'forest' : 'wind');
+}
+const nextCreditScene = () => playCreditScene(credits!.i + 1);
+function showCredits() {
+  screen = 'other';
+  playCreditScene(0);
+  const k = Math.min(2, dpr);
+  screens.credits({
+    logo: bakeWord('RIDGE RUN', 'hype', 110 * k),
+    thanks: bakeWord('THANK YOU FOR PLAYING!', 'flip', 64 * k),
+    onExit: () => {
+      credits = null;
+      audio.ambience(null);
+      useScene(home);
+      game.setBike(selectedBike()); // クレジットで替えたバイクを、選んでいるバイクに戻す
+      demo = null;
+      showTitle();
+    },
+  });
+}
+/** クレジット中：景色の切り替えと、ときどき花火と歓声 */
+function tickCredits(dt: number) {
+  if (!credits) return;
+  credits.t += dt;
+  credits.fw -= dt;
+  if (credits.fw <= 0) {
+    credits.fw = 6 + fwRng() * 4;
+    launchVolley(4, 2);
+    if (!forest) audio.cheer();
+  }
+  if (credits.t > CREDIT_SCENE_TIME) nextCreditScene();
 }
 
 /** コースを切り替えるときは読み込み直すので、読み込み後に開く画面を覚えておく */
@@ -160,7 +223,7 @@ function showTitle() {
         onPractice: () => (course.id === COURSES[0].id ? startRace() : switchCourse(0, 'start')),
       });
     },
-    onCredits: showTitle, // クレジットは次の項目で作る
+    onCredits: showCredits,
     onName: () => {
       screen = 'other';
       screens.register({
@@ -681,7 +744,11 @@ function frame(now: number) {
     handleEvents();
     if (demo) {
       // ゴールを過ぎたらスタートから走り直す
-      if (curr[0] > course.finish + 15) startDemo();
+      tickCredits(dt);
+      if (curr[0] > game.terrain.course.finish + 15) {
+        if (credits) nextCreditScene();
+        else startDemo();
+      }
     } else {
       handleRaceEvents();
       if (resultDelay > 0) {

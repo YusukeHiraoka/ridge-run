@@ -14,6 +14,10 @@ export class AudioSystem {
   private tireBand!: BiquadFilterNode;
   private tireGain!: GainNode;
   private rng = makeRng(21);
+  /** 環境音（クレジットで流す）：風・森の鳥。null で止める */
+  private amb: 'wind' | 'forest' | null = null;
+  private windGain: GainNode | null = null;
+  private birdAt = 0;
 
   constructor() {
     const unlock = () => {
@@ -46,9 +50,60 @@ export class AudioSystem {
     src.start();
   }
 
+  ambience(kind: 'wind' | 'forest' | null) {
+    this.amb = kind;
+  }
+
+  /** 環境音を進める（毎フレーム）：風はゆっくり強弱をつけ、森では鳥がときどき鳴く */
+  private tickAmbience(now: number) {
+    const c = this.ctx!;
+    if (this.amb && !this.windGain) {
+      const src = new AudioBufferSourceNode(c, { buffer: this.noise, loop: true });
+      this.windGain = new GainNode(c, { gain: 0 });
+      src.connect(new BiquadFilterNode(c, { type: 'lowpass', frequency: 420, Q: 0.8 })).connect(this.windGain).connect(this.sfx);
+      src.start();
+    }
+    if (!this.windGain) return;
+    const gust = this.amb ? (this.amb === 'forest' ? 0.05 : 0.12) * (0.6 + 0.4 * Math.sin(now * 0.37) * Math.sin(now * 0.11 + 1)) : 0;
+    this.windGain.gain.setTargetAtTime(gust, now, 0.4);
+    if (this.amb === 'forest' && now > this.birdAt) {
+      this.chirp(now);
+      this.birdAt = now + 0.7 + this.rng() * 2.6;
+    }
+  }
+
+  /** 小鳥のさえずり：高い音を2〜4回すばやく上げ下げ */
+  private chirp(t: number) {
+    const c = this.ctx!;
+    const base = 2600 + this.rng() * 1600;
+    const n = 2 + Math.floor(this.rng() * 3);
+    for (let i = 0; i < n; i++) {
+      const s = t + i * (0.09 + this.rng() * 0.04);
+      const o = new OscillatorNode(c, { type: 'sine', frequency: base });
+      o.frequency.exponentialRampToValueAtTime(base * (1.25 + this.rng() * 0.3), s + 0.05);
+      o.frequency.exponentialRampToValueAtTime(base * 0.9, s + 0.08);
+      const g = new GainNode(c, { gain: 0 });
+      g.gain.setValueAtTime(0, s);
+      g.gain.linearRampToValueAtTime(0.035, s + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0005, s + 0.08);
+      o.connect(g).connect(this.sfx);
+      o.start(s);
+      o.stop(s + 0.1);
+    }
+  }
+
+  /** 観客の歓声：ざわめきが沸き上がって引いていく */
+  cheer(power = 1) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (let i = 0; i < 6; i++) this.burst(t + this.rng() * 0.5, 1.2 + this.rng() * 0.8, 'bandpass', 700 + this.rng() * 900, 0.9, 0.06 * power);
+    for (let i = 0; i < 3; i++) this.tone(t + 0.1 + this.rng() * 0.6, 520 + this.rng() * 300, 0.5, 0.02 * power, 'sawtooth');
+  }
+
   update(surface: Surface, speed: number, grounded: boolean, inWater: boolean, slip: number) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
+    this.tickAmbience(now);
     this.master.gain.setTargetAtTime(T.masterVolume * settings.volume, now, 0.05);
     this.sfx.gain.setTargetAtTime(T.sfxVolume, now, 0.05);
     const s = Math.min(1, Math.abs(speed) / 25);
