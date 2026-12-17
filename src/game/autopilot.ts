@@ -87,6 +87,15 @@ export const TECH: Record<string, Technique> = {
   'f-logstep': { speed: 5, wheelie: { pre: 1.5 } },
   'f-double': { speed: 14 },
   'f-final': { speed: 10, maxPitch: 0.15, minPitch: 0.15 },
+  // 夕陽の砂丘ラリー
+  'd-dunes': { speed: 16, gentle: true, maxPitch: 0.2, minPitch: 0.2 },
+  'd-climb': { speed: 16, gentle: true, maxPitch: 0.15 },
+  'd-rocks': { speed: 4.5, wheelie: { pre: 1.4 }, maxPitch: 0.3 },
+  'd-wash': { speed: 5, wheelie: { pre: 1.4 }, maxPitch: 0.3, gentle: true },
+  'd-ruins': { speed: 5, wheelie: { pre: 1.5 } },
+  'd-ripples': { speed: 8, maxPitch: 0.15, minPitch: 0.15, gentle: true },
+  'd-bigdune': { speed: 20.5 },
+  'd-final': { speed: 9, maxPitch: 0.15, minPitch: 0.15, gentle: true },
 };
 
 /** 障害物ごとのコツ（tech）で走る。marks は段差・踏み切りの位置 */

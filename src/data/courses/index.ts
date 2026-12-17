@@ -2,9 +2,10 @@
 
 import { testCourse } from './test';
 import { forestCourse } from './forest';
+import { desertCourse } from './desert';
 import type { CourseData } from './types';
 
-export const COURSES: CourseData[] = [testCourse, forestCourse];
+export const COURSES: CourseData[] = [testCourse, forestCourse, desertCourse];
 
 const KEY = 'ridgerun.course';
 

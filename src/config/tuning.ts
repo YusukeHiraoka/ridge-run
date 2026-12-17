@@ -88,6 +88,7 @@ export const T = {
   dustSize: 1.0,
   dustLife: 1.0,
   mudAmount: 1.0,
+  sandAmount: 1.0, // 砂ぼこりの量（固い土の何倍も出る）
   waterAmount: 1.0,
   landDustAmount: 1.0,
 
@@ -137,6 +138,10 @@ export const T = {
   animalHitSlow: 0.45, // 横切る動物にぶつかったときに残る速さの割合
   spinGripLoss: 0.25, // 後輪が空転したときに落ちるグリップの割合（固い土）
   spinGripLossMud: 0.45, // 同じく泥（開けすぎると登れない）
+  frictionSand: 0.5,
+  dragSand: 32, // 砂の転がり抵抗 (N/(m/s))。タイヤが沈んで失速する
+  spinGripLossSand: 0.6, // 砂で空転したときのグリップ低下（開けすぎると掘って進まない）
+  dragSandDig: 100, // 砂で後輪が空転すると、砂を掘って沈む抵抗 (N/(空転の量))
 
   // ── 音 ──
   masterVolume: 0.8,
@@ -297,6 +302,7 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['dustSize', '土ぼこりの大きさ', 0.3, 3, 0.05],
       ['dustLife', '土ぼこりの残り時間', 0.3, 3, 0.05],
       ['mudAmount', '泥はねの量', 0, 3, 0.05],
+      ['sandAmount', '砂ぼこりの量', 0, 3, 0.05],
       ['waterAmount', '水しぶきの量', 0, 3, 0.05],
       ['landDustAmount', '着地の土煙の量', 0, 3, 0.05],
     ],
@@ -415,6 +421,10 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['logSink', '沈む丸太の深さ (m・リロードで反映)', 0, 0.4, 0.01],
       ['frictionWater', '水たまりの摩擦', 0.05, 2, 0.05],
       ['dragMud', '泥の抵抗', 0, 200, 1],
+      ['frictionSand', '砂の摩擦', 0.05, 2, 0.05],
+      ['dragSand', '砂の抵抗', 0, 200, 1],
+      ['spinGripLossSand', '砂で空転したときのグリップ低下', 0, 1, 0.05],
+      ['dragSandDig', '砂で空転したときに掘って沈む抵抗', 0, 300, 5],
       ['dragWater', '水の抵抗', 0, 80, 1],
       ['dragMudPool', '泥だまりの抵抗（水の何倍）', 1, 6, 0.1],
       ['animalHitSlow', '動物にぶつかったときに残る速さ', 0.1, 1, 0.05],

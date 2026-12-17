@@ -1,5 +1,6 @@
 import { drawBackground, drawBike, drawProps, drawTerrain, drawWater, type BikePose } from './draw';
 import { drawForestBackground } from './forest';
+import { drawDesertBackground } from './desert';
 import { Rider } from './rider';
 import { bakeWord } from './trickText';
 import type { CourseDecor } from './course';
@@ -12,7 +13,7 @@ import { fmtTime, type Medal } from '../game/race';
 export interface ShareInfo {
   terrain: Terrain;
   decor: CourseDecor;
-  forest: boolean;
+  theme: 'ridge' | 'forest' | 'desert';
   pose: BikePose;
   look: BikeLook;
   course: string;
@@ -41,7 +42,8 @@ export function makeShareImage(o: ShareInfo, w: number, h: number) {
   const ppm = tall ? w / 5.4 : h / 5.2;
   const viewX = o.pose.cx + (tall ? 0 : -(w * 0.22) / ppm);
   const viewY = o.pose.cy + (tall ? (h * 0.17) / ppm : (h * 0.12) / ppm);
-  if (o.forest) drawForestBackground(ctx, w, h, viewX, viewY, ppm, 0);
+  if (o.theme === 'forest') drawForestBackground(ctx, w, h, viewX, viewY, ppm, 0);
+  else if (o.theme === 'desert') drawDesertBackground(ctx, w, h, viewX, viewY, ppm, 0);
   else drawBackground(ctx, w, h, viewX, viewY, ppm);
   ctx.save();
   ctx.translate(w / 2, h / 2);

@@ -30,6 +30,7 @@ import { SignPopup } from './render/signPopup';
 import { AnimalsView } from './render/animals';
 import { MonkeyTarzan } from './render/monkey';
 import { drawForestBackground } from './render/forest';
+import { drawDesertBackground } from './render/desert';
 import { TrickTexts, bakeWord, rankLevel, type TrickRank } from './render/trickText';
 import { GhostView } from './render/ghost';
 import { makeShareImage, shareImage } from './render/shareImage';
@@ -127,7 +128,7 @@ function startDemo(from?: number) {
 
 // ── クレジット：背景で景色（コース）とバイクを順に切り替えながら、デモ走行を続ける ──
 /** コースごとの見どころの少し手前から走り始める（障害物のID） */
-const CREDIT_FROM: Record<string, string> = { ridge: 'kicker', forest: 'f-gully' };
+const CREDIT_FROM: Record<string, string> = { ridge: 'kicker', forest: 'f-gully', desert: 'd-bigdune' };
 const CREDIT_SCENE_TIME = 24; // 1つの景色を見せる長さ（秒）
 const sceneCache = new Map<string, Scene>([[home.game.terrain.course.id, home]]);
 let credits: { i: number; t: number; fw: number } | null = null;
@@ -168,7 +169,7 @@ function tickCredits(dt: number) {
   if (credits.fw <= 0) {
     credits.fw = 6 + fwRng() * 4;
     launchVolley(4, 2);
-    if (!forest) audio.cheer();
+    if ((game.terrain.course.theme ?? 'ridge') === 'ridge') audio.cheer(); // 観客がいるのは尾根だけ
   }
   if (credits.t > CREDIT_SCENE_TIME) nextCreditScene();
 }
@@ -188,6 +189,7 @@ function startRace() {
 }
 const COURSE_DESC: Record<string, string> = {
   forest: '森の中を縫って走る。泥・木の根・倒木・小川、動物たち',
+  desert: '夕暮れの砂漠ラリー。砂丘・岩場・涸れ川・遺跡の石段、最後は大砂丘ジャンプ',
   ridge: '観客の尾根を走る。登り・ジャンプ・丸太・岩、最後は大ジャンプ',
 };
 
@@ -562,7 +564,7 @@ function shareCanvas(kind: 'tall' | 'wide') {
     {
       terrain: game.terrain,
       decor,
-      forest,
+      theme: game.terrain.course.theme ?? 'ridge',
       pose: finishPose ?? poseOf(curr),
       look: bikeInfo(game.bike.id).look,
       course: course.name,
@@ -1077,6 +1079,7 @@ let lastHudBottom = 0; // 前のフレームのタイム・スコアの表示の
 function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number) {
   const ppm = H / cam.viewHeight;
   if (forest) drawForestBackground(ctx, W, H, cam.viewX, cam.viewY, ppm, game.time);
+  else if (game.terrain.course.theme === 'desert') drawDesertBackground(ctx, W, H, cam.viewX, cam.viewY, ppm, game.time);
   else drawBackground(ctx, W, H, cam.viewX, cam.viewY, ppm);
 
   ctx.save();

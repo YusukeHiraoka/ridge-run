@@ -18,9 +18,10 @@ export const PALETTE = {
   mud: ['#5b3d24', '#3f2916', '#7a5638'],
   water: ['#e8f4fb', '#a9d3ea', '#ffffff'],
   mist: ['#dfeef6'],
+  sand: ['#e6b77e', '#c48c55', '#f6d6a2'], // 夕日に染まった砂
 };
-const COLORS = [...PALETTE.dust, ...PALETTE.mud, ...PALETTE.water, ...PALETTE.mist];
-export const C = { dust: 0, mud: 3, water: 6, mist: 9 };
+const COLORS = [...PALETTE.dust, ...PALETTE.mud, ...PALETTE.water, ...PALETTE.mist, ...PALETTE.sand];
+export const C = { dust: 0, mud: 3, water: 6, mist: 9, sand: 10 };
 
 /** オブジェクトプール：配列を使い回し、毎フレーム new しない */
 export class Particles {

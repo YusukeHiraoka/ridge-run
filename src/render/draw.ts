@@ -60,12 +60,23 @@ const SURF: Record<Surface, { band: string; top: string }> = {
   hard: { band: '#b88857', top: '#e0b682' },
   mud: { band: '#5e4129', top: '#7d5a3c' },
   water: { band: '#6d5a46', top: '#8a7560' },
+  sand: { band: '#d9a96c', top: '#f3cf96' },
+};
+// 地面の中の色（上・中・下）
+const GROUND = { ridge: ['#8f6542', '#5b3f2b', '#2c1f17'], forest: ['#5e4632', '#3b2b1f', '#1c140e'], desert: ['#b5763f', '#7c4a2a', '#3a2218'] };
+// 砂漠：夕日に染まった赤い土と、明るい砂
+const SURF_DESERT: Record<Surface, { band: string; top: string }> = {
+  hard: { band: '#a8653a', top: '#d08a52' },
+  mud: { band: '#6e4428', top: '#8a5a38' },
+  water: { band: '#7a5a40', top: '#9a7656' },
+  sand: { band: '#e0a868', top: '#ffd9a0' },
 };
 // 森：黒っぽい土と、表面の苔
 const SURF_FOREST: Record<Surface, { band: string; top: string }> = {
   hard: { band: '#5a4430', top: '#7da244' },
   mud: { band: '#3f2b1c', top: '#5e4430' },
   water: { band: '#4a3e30', top: '#6a5a46' },
+  sand: { band: '#8a7050', top: '#b09070' },
 };
 
 export function drawTerrain(ctx: CanvasRenderingContext2D, t: Terrain, minX: number, maxX: number, bottom: number, top: number) {
@@ -76,12 +87,13 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, t: Terrain, minX: num
   for (let i = i0; i <= i1; i++) path.lineTo(t.xs[i], t.ys[i]);
   path.lineTo(t.xs[i1], bottom);
   path.closePath();
-  const forest = t.course.theme === 'forest';
-  const surf = forest ? SURF_FOREST : SURF;
+  const theme = t.course.theme ?? 'ridge';
+  const surf = theme === 'forest' ? SURF_FOREST : theme === 'desert' ? SURF_DESERT : SURF;
+  const fill = GROUND[theme];
   const g = ctx.createLinearGradient(0, top, 0, bottom);
-  g.addColorStop(0, forest ? '#5e4632' : '#8f6542');
-  g.addColorStop(0.5, forest ? '#3b2b1f' : '#5b3f2b');
-  g.addColorStop(1, forest ? '#1c140e' : '#2c1f17');
+  g.addColorStop(0, fill[0]);
+  g.addColorStop(0.5, fill[1]);
+  g.addColorStop(1, fill[2]);
   ctx.fillStyle = g;
   ctx.fill(path);
 

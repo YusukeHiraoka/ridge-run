@@ -127,7 +127,7 @@ export class Game {
       const grip = prop ? bike.st('gripRock') : surface === 'hard' ? bike.st('gripHard') : bike.st('gripMud');
       let f = this.terrain.friction(surface) * T.tireGrip * grip;
       // 後輪が空転しているとグリップが落ちる（開けすぎると泥の登りで進まない）。空転しやすさもバイクごと
-      if (t === 'rear') f *= 1 - Math.min(1, Math.min(1, Math.max(0, (this.slip - 1.5) / 4)) * (surface === 'mud' ? T.spinGripLossMud : T.spinGripLoss) * bike.st('spin'));
+      if (t === 'rear') f *= 1 - Math.min(1, Math.min(1, Math.max(0, (this.slip - 1.5) / 4)) * (surface === 'mud' ? T.spinGripLossMud : surface === 'sand' ? T.spinGripLossSand : T.spinGripLoss) * bike.st('spin'));
       // 早すぎたスタート：後輪がほとんど地面をつかまず、空転してもたつく
       if (t === 'rear' && this.startSpin > 0) f *= 0.04;
       c.setFriction(f);
@@ -367,7 +367,13 @@ export class Game {
     for (const w of this.wheels) {
       const p = w.body.getPosition();
       const grounded = w.body === this.bike.rear ? this.bike.rearContacts > 0 : this.bike.frontContacts > 0;
-      if (grounded && this.terrain.surfaceAt(p.x) === 'mud') f += T.dragMud * sp * 0.5;
+      const s = grounded ? this.terrain.surfaceAt(p.x) : null;
+      if (s === 'mud') f += T.dragMud * sp * 0.5;
+      else if (s === 'sand') {
+        f += T.dragSand * sp * 0.5;
+        // 開けすぎて後輪が空転すると、砂を掘って沈む
+        if (w.body === this.bike.rear) f += T.dragSandDig * Math.min(6, Math.max(0, this.slip - 1.2));
+      }
       const lvl = this.terrain.waterLevelAt(p.x);
       if (lvl !== null) {
         const depth = Math.min(1, Math.max(0, (lvl - (p.y - GEO.wheelR)) / (GEO.wheelR * 2)));
@@ -484,6 +490,7 @@ export class Game {
     let rate: number;
     if (this.rearInWater) rate = (this.slip * 10 + speed * 7) * T.waterAmount;
     else if (surface === 'mud') rate = (this.slip * 14 + speed * 5 + bike.throttle * 8) * T.mudAmount;
+    else if (surface === 'sand') rate = (this.slip * 22 + speed * 9 + bike.throttle * 10) * T.sandAmount; // 砂はとにかく舞う
     else rate = (this.slip * 7 + speed * 2.5 + bike.throttle * 4) * T.dustAmount;
     this.emitAcc += rate * dt;
     while (this.emitAcc >= 1) {
@@ -499,6 +506,10 @@ export class Game {
       } else if (surface === 'mud' || this.rearInWater) {
         this.particles.spawn(P.Mud, cx, cy + 0.05, bx * kick * 0.9 + (r() - 0.5), by * kick + 1.5 + r() * 3.5, 0.05 + r() * 0.06, 1.2, C.mud + (r() < 0.6 ? 0 : 1));
         if (r() < 0.12) this.dust(cx, cy, bx * kick * 0.3, 0.5, 0.7, C.mud);
+      } else if (surface === 'sand') {
+        // 砂：大きく高く舞い上がる砂ぼこりと、後ろへ飛ぶ砂粒
+        this.dust(cx, cy, bx * kick * 0.6 + v.x * 0.15, by * kick * 0.4 + 0.8 + r() * 1.8, 1.4, C.sand);
+        if (r() < 0.35) this.particles.spawn(P.Pebble, cx, cy + 0.05, bx * kick * 0.9, by * kick * 0.6 + 2 + r() * 3, 0.02 + r() * 0.02, 1.2, C.sand);
       } else {
         this.dust(cx, cy, bx * kick * 0.5 + v.x * 0.1, by * kick * 0.3 + 0.4 + r() * 1.2, 1, C.dust);
         if (r() < 0.2 + Math.min(0.4, this.slip * 0.04))
@@ -569,7 +580,7 @@ export class Game {
     const r = this.rng;
     if (this.terrain.waterLevelAt(x) !== null) return;
     const n = Math.round(Math.min(40, impact * 3.2) * T.landDustAmount);
-    const color = surface === 'mud' ? C.mud : C.dust;
+    const color = surface === 'mud' ? C.mud : surface === 'sand' ? C.sand : C.dust;
     for (let i = 0; i < n; i++) {
       const side = i % 2 ? 1 : -1;
       const sp = (1.5 + r() * 3) * (0.4 + impact * 0.1);

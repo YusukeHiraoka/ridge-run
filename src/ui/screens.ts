@@ -117,7 +117,7 @@ const css = `
   .rr-title .logo canvas { max-width: 48vw; max-height: 34vh; }
   .rr-title .rr-menu .rr-btn { width: min(280px, 38vw); }
 }
-@media (max-height: 420px) { .rr-title .logo canvas { max-height: 30vh; } .rr-how { font-size: 13px; line-height: 1.45; } }
+@media (max-height: 420px) { .rr-title .logo canvas { max-height: 30vh; } .rr-how { font-size: 13px; line-height: 1.45; } .rr-course { padding: 6px 12px; gap: 1px; font-size: 12px; } .rr-courses { gap: 5px; } }
 .rr-ov.rr-credov { background: linear-gradient(rgba(6,10,18,0.5), rgba(6,10,18,0.15) 62%, rgba(6,10,18,0)); align-items: flex-start; touch-action: none; }
 .rr-cred { position: absolute; left: 0; right: 0; top: 0; height: 48%; overflow: hidden; pointer-events: none;
   -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 84%, transparent); mask-image: linear-gradient(transparent, #000 14%, #000 84%, transparent); }

@@ -11,7 +11,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "cpu": "esbuild scripts/makeCpu.ts --bundle --platform=node --log-level=warning --outfile=node_modules/.cache/makeCpu.cjs && node node_modules/.cache/makeCpu.cjs",
-    "test:course": "esbuild tests/courseTest.ts --bundle --platform=node --log-level=warning --outfile=node_modules/.cache/courseTest.cjs && node node_modules/.cache/courseTest.cjs && COURSE=forest node node_modules/.cache/courseTest.cjs"
+    "test:course": "esbuild tests/courseTest.ts --bundle --platform=node --log-level=warning --outfile=node_modules/.cache/courseTest.cjs && node node_modules/.cache/courseTest.cjs && COURSE=forest node node_modules/.cache/courseTest.cjs && COURSE=desert node node_modules/.cache/courseTest.cjs"
   },
   "dependencies": {
     "planck": "^1.5.1"

@@ -8,13 +8,14 @@
 // 操作はプレイヤーと同じデジタル入力（アクセル・ブレーキ・前傾/後傾 を押す/離す）だけを使う。
 //
 // 実行: npm run test:course
-// COURSE=forest でコース2（けものみちの森）を走らせる（コースによらない確認 4・6〜9 は尾根の試練のときだけ）
+// COURSE=forest でコース2（けものみちの森）、COURSE=desert でコース3（夕陽の砂丘ラリー）を走らせる（コースによらない確認 4・6〜9 は尾根の試練のときだけ）
 // BIKE=mx / enduro でそのバイクで 1〜9 を走らせる（10 では3台を比べる）
 // 調整用: ONLY=<障害物id> で1つだけ走らせる。NAIVE=1 で押しっぱなし、TECH='{"speed":8}' でコツの値を上書き、TRACE=1 で経過を表示
 
 import { Game, STEP, CROSS_TIME } from '../src/game/game';
 import { testCourse, courseId, type Obstacle } from '../src/data/courses/test';
 import { forestCourse } from '../src/data/courses/forest';
+import { desertCourse } from '../src/data/courses/desert';
 import { pruneOldVersions, resetLocalRecords } from '../src/game/localData';
 import type { BikeInput } from '../src/physics/bike';
 import { T, BIKE_IDS, type BikeId } from '../src/config/tuning';
@@ -25,10 +26,11 @@ import path from 'node:path';
 import { CPU_LEVELS, cpuFile, cpuTimeOk, packGhost, unpackGhost, type CpuFile } from '../src/game/cpu';
 import { state, landingSlope, skilledFor, TECH, type Technique } from '../src/game/autopilot';
 
-const course = process.env.COURSE === 'forest' ? forestCourse : testCourse;
+const course = process.env.COURSE === 'forest' ? forestCourse : process.env.COURSE === 'desert' ? desertCourse : testCourse;
 
-// CPUライダーの走り：このコースの 強さ×バイク がそろっていて、タイムが強さの範囲に入っているか（コースを変えたら npm run cpu で作り直す）
-{
+// CPUライダーの走り：このコースの 強さ×バイク がそろっていて、タイムが強さの範囲に入っているか（コースを変えたら npm run cpu で作り直す。
+// コースを作っている途中は SKIPCPU=1 で飛ばせる）
+if (!process.env.SKIPCPU) {
   const ng: string[] = [];
   for (const level of CPU_LEVELS)
     for (const bike of BIKE_IDS) {
@@ -91,6 +93,14 @@ const WITHOUT: Record<string, [string, Partial<Technique>]> = {
   'f-logstep': ['前輪を上げない', { wheelie: null }],
   'f-double': ['ブレーキを使わない（全開）', { speed: 99, forbid: ['brake'] }],
   'f-final': ['速さを抑えない（全開）', { speed: 99 }],
+  'd-dunes': ['アクセルを加減しない', { gentle: false, speed: 99 }],
+  'd-climb': ['アクセルを加減しない', { gentle: false }],
+  'd-rocks': ['速さを抑えない（全開）', { speed: 99 }],
+  'd-wash': ['前輪を上げない', { wheelie: null }],
+  'd-ruins': ['前輪を上げない', { wheelie: null }],
+  'd-ripples': ['速さを抑えない（全開）', { speed: 99, gentle: false }],
+  'd-bigdune': ['ブレーキを使わない（全開）', { speed: 99, forbid: ['brake'] }],
+  'd-final': ['アクセルを加減しない', { gentle: false, speed: 99 }],
 };
 
 const skilled = (g: Game, tech: Technique, marks: number[]) => skilledFor(course, g, tech, marks);
@@ -179,7 +189,8 @@ let failed = 0;
 
 // ───────── 10. バイクの比較（各バイクで正しい操作のタイムアタック） ─────────
 /** このコースで一番速くなるべきバイク（バランスの目標） */
-const FASTEST: Record<string, BikeId> = { [testCourse.id]: 'mx', [forestCourse.id]: 'enduro' };
+// 砂漠は砂をつかむグリップと空転しにくさが効くので、ツチグモ（エンデューロ）
+const FASTEST: Record<string, BikeId> = { [testCourse.id]: 'mx', [forestCourse.id]: 'enduro', [desertCourse.id]: 'enduro' };
 function raceWith(id: BikeId) {
   const g = new Game(course, id);
   const race = new Race(g, null);

@@ -1,5 +1,6 @@
 import { T } from '../config/tuning';
 import { ForestDecor } from './forest';
+import { DesertDecor } from './desert';
 import { makeRng } from '../game/rng';
 import type { Terrain } from '../physics/terrain';
 import type { Gate } from '../data/courses/test';
@@ -33,6 +34,8 @@ export class CourseDecor {
   private stakes: number[] = [];
   /** 森のコースの木・下草（観客・のぼり旗の代わり） */
   private forest: ForestDecor | null = null;
+  /** 砂漠のコースのサボテン・遺跡・トカゲ・タンブルウィード */
+  private desert: DesertDecor | null = null;
 
   constructor(private terrain: Terrain) {
     const r = makeRng(4242);
@@ -58,6 +61,10 @@ export class CourseDecor {
     for (let x = start - 30; x < finish + 20; x += 3) if (!inWater(x) && !inWater(x + 3)) this.stakes.push(x);
     if (t.course.theme === 'forest') {
       this.forest = new ForestDecor(t, (x) => this.bermAt(x));
+      return;
+    }
+    if (t.course.theme === 'desert') {
+      this.desert = new DesertDecor(t, (x) => this.bermAt(x));
       return;
     }
     // 大ジャンプのまわりは観客とのぼり旗を倍に（大会のいちばんの見せ場）
@@ -97,6 +104,7 @@ export class CourseDecor {
   /** 観客の土手・のぼり旗・観客（地形より奥。最後に空の色をかぶせて薄くする） */
   drawBack(ctx: CanvasRenderingContext2D, minX: number, maxX: number, bottom: number, top: number, time: number, bikeX: number) {
     if (this.forest) return this.forest.drawBack(ctx, minX, maxX, bottom, top, time);
+    if (this.desert) return this.desert.drawBack(ctx, minX, maxX, bottom, top, time, bikeX);
     const step = 1;
     const x0 = Math.floor(minX);
     ctx.beginPath();

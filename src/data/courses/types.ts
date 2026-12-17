@@ -1,13 +1,13 @@
 // コースのデータの型（地形は点列・路面区間・水面などのデータだけで表す）
 
-export type Surface = 'hard' | 'mud' | 'water';
+export type Surface = 'hard' | 'mud' | 'water' | 'sand';
 
 /** コースID：元のID＋バージョン（例：ridge-trial-v2）。地形を変えたらバージョンを上げる */
 export const courseId = (baseId: string, version: number) => `${baseId}-v${version}`;
 
 export interface CourseData {
-  /** 見た目の種類（ridge：観客のいる尾根、forest：森）。なし＝ridge */
-  theme?: 'ridge' | 'forest';
+  /** 見た目の種類（ridge：観客のいる尾根、forest：森、desert：夕暮れの砂漠）。なし＝ridge */
+  theme?: 'ridge' | 'forest' | 'desert';
   /** バージョンつきのコースID。自己ベスト・記録・ランキングはこの単位で分かれる */
   id: string;
   baseId: string;
