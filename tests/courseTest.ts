@@ -3,6 +3,8 @@
 //  2. 障害物ごとに「正しい操作」の入力パターンでクリアできる（クリア不可能な障害物がない）
 //     さらに、その障害物のコツ（前傾・後傾・アクセルの加減・ブレーキ）を抜くと、転ぶか遅くなることを確かめる
 //  3. 正しい操作でスタートからゴールまでノークラッシュで、金メダルのタイムで走りきれる
+//  4. すべてのチェックポイントから止まった状態で再開して、正しい操作でその先の障害物をクリアできる（詰む場所がない）。
+//     少し遅めの人（目標の速さの8割）でもクリアできることを確かめ、助走の足りない場所を見つける
 // 操作はプレイヤーと同じデジタル入力（アクセル・ブレーキ・前傾/後傾 を押す/離す）だけを使う。
 //
 // 実行: npm run test:course
@@ -259,6 +261,26 @@ course.obstacles.forEach((o, i) => {
     console.log(`- **ノークラッシュで金メダル（${medals.gold}秒）に届いていない（NG）**`);
     failed++;
   }
+}
+
+// 4. 詰む場所がないか：クラッシュ後の再開と同じく、各チェックポイントに止まった状態で置いて走らせる
+{
+  console.log('\n## 4. チェックポイントから止まった状態で再開してクリアできるか（詰む場所がないか）\n');
+  console.log('| # | チェックポイント | 助走（平らな区間） | 正しい操作 | 少し遅め（速さ8割） |');
+  console.log('|---|---|---|---|---|');
+  course.obstacles.forEach((o, i) => {
+    const t = TECH[o.id];
+    const good = run(game, o.at, goalOf(i), (g) => skilled(g, t, o.marks));
+    const slow = run(game, o.at, goalOf(i), (g) => skilled(g, { ...t, speed: t.speed * 0.8 }, o.marks));
+    // チェックポイントから先の平らな区間の長さ（高さが 5cm 以上変わるまで）
+    const h0 = game.terrain.heightAt(o.at);
+    let flat = 0;
+    while (flat < 60 && Math.abs(game.terrain.heightAt(o.at + flat + 0.5) - h0) < 0.05) flat += 0.5;
+    const mark = (r: Result) => (r.ok ? fmt(r) : `**${fmt(r)}（NG）**`);
+    console.log(`| ${i + 1} | ${o.name}（x=${o.at.toFixed(0)}m） | ${flat.toFixed(0)}m | ${mark(good)} | ${mark(slow)} |`);
+    if (!good.ok) failed++;
+    if (!slow.ok) failed++;
+  });
 }
 
 console.log(failed ? `\n**NG：${failed}件**` : '\n**すべてOK**');

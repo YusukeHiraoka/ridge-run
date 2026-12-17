@@ -94,9 +94,9 @@ function build(): CourseData {
   flat(10);
 
   // ① 急な登り坂：全開だとフロントが上がりすぎてループアウト
-  const climb = obstacle({ id: 'climb', name: '急な登り坂', sign: '登りは前傾（↑）', tip: 'アクセルを開けたまま前傾（↑）を押し続ける。前輪が浮いてきたらアクセルを少し戻す。頂上を越えるときも前傾のまま' }, 10);
+  const climb = obstacle({ id: 'climb', name: '急な登り坂', sign: '登りは前傾（↑）', tip: 'アクセルを開けたまま前傾（↑）を押し続ける。前輪が浮いてきたらアクセルを少し戻す。頂上を越えるときも前傾のまま' }, 26);
   climb.marks.push(x);
-  seg(13, (t) => 8 * smooth(t), 0.3);
+  seg(11.5, (t) => 5.5 * smooth(t), 0.3);
   // ② ドロップオフ：登った先の台から飛び降りる
   const drop = obstacle({ id: 'drop', name: 'ドロップオフ', sign: '飛び降りは後傾（↓）', tip: '台の端の1〜2m手前から後傾（↓）を押したまま落ちる。ゆっくり転がり落ちると前に回るので、時速25〜35kmで' }, 9);
   drop.marks.push(x);
@@ -122,13 +122,13 @@ function build(): CourseData {
   flat(10);
 
   // ④ 泥の登り坂：開けすぎると空転して登れない
-  const mud = obstacle({ id: 'mudclimb', name: '泥の登り坂', sign: '泥の登りは開けすぎない', tip: '泥の手前で時速35〜40kmまで勢いをつけ、坂ではアクセルを開け閉め（ポンポン）して空転させない' }, 14);
+  const mud = obstacle({ id: 'mudclimb', name: '泥の登り坂', sign: '泥の登りは開けすぎない', tip: '泥の手前で時速35〜40kmまで勢いをつけ、坂ではアクセルを開け閉め（ポンポン）して空転させない' }, 26);
   mud.marks.push(x);
   const mudFrom = x - 4;
-  ease(30, 10);
+  ease(26, 6.5);
   flat(6);
   surfaces.push({ from: mudFrom, to: x, type: 'mud' });
-  ease(15, -10);
+  ease(12, -6.5);
   flat(10);
 
   // ⑤ 着地が下り坂のジャンプ
