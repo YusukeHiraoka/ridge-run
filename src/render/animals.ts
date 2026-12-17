@@ -222,11 +222,11 @@ export function drawHippo(ctx: Ctx, rise: number, mouth: number) {
  * サル。pose：sit（座る）、hang（片手でぶら下がる。上の手が原点）、clap（ぶら下がって手を叩く）、leap（跳ぶ）、jump（地面で跳ねる）。
  * hang・clap・leap は原点がつかんでいる手、それ以外は足元
  */
-export function drawMonkey(ctx: Ctx, pose: 'sit' | 'hang' | 'clap' | 'leap' | 'jump', phase: number) {
+export function drawMonkey(ctx: Ctx, pose: 'sit' | 'hang' | 'clap' | 'leap' | 'jump' | 'wave', phase: number) {
   ctx.lineCap = 'round';
   const fur = '#7a5232';
   const face = '#e8c29a';
-  const hanging = pose === 'hang' || pose === 'clap' || pose === 'leap';
+  const hanging = pose === 'hang' || pose === 'clap' || pose === 'leap' || pose === 'wave';
   // 体の中心（ぶら下がるときは手から下）
   const cx = 0;
   const cy = hanging ? -0.55 : pose === 'jump' ? 0.32 + Math.abs(Math.sin(phase * 5)) * 0.25 : 0.3;
@@ -248,6 +248,13 @@ export function drawMonkey(ctx: Ctx, pose: 'sit' | 'hang' | 'clap' | 'leap' | 'j
     const free = pose === 'leap' ? 0.4 : Math.sin(phase * 3) * 0.15;
     ctx.moveTo(cx + 0.08, cy + 0.12);
     ctx.lineTo(cx + 0.35 + free * 0.3, cy + 0.1 + free);
+  } else if (pose === 'wave') {
+    // 片手でぶら下がり、もう片方の手を大きく振る
+    ctx.moveTo(0, 0);
+    ctx.lineTo(cx + 0.05, cy + 0.15);
+    const w = Math.sin(phase * 9) * 0.12;
+    ctx.moveTo(cx + 0.08, cy + 0.12);
+    ctx.lineTo(cx + 0.3 + w, cy + 0.5);
   } else if (pose === 'clap') {
     // 両手を前で叩く
     const k = Math.abs(Math.sin(phase * 14));
@@ -280,7 +287,7 @@ export function drawMonkey(ctx: Ctx, pose: 'sit' | 'hang' | 'clap' | 'leap' | 'j
   ell(ctx, cx + 0.08, cy + 0.32, 0.018, 0.022);
   ell(ctx, cx + 0.15, cy + 0.32, 0.018, 0.022);
   // 口（喜ぶと開く）
-  if (pose === 'clap' || pose === 'jump') ell(ctx, cx + 0.13, cy + 0.23, 0.035, 0.03);
+  if (pose === 'clap' || pose === 'jump' || pose === 'wave') ell(ctx, cx + 0.13, cy + 0.23, 0.035, 0.03);
 }
 
 // ───────── 背景・道の脇の動物 ─────────

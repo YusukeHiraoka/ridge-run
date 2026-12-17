@@ -586,6 +586,7 @@ function frame(now: number) {
   }
 }
 
+let lastHudBottom = 0; // 前のフレームのタイム・スコアの表示の下端（画面のピクセル）
 function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number) {
   const ppm = H / cam.viewHeight;
   if (forest) drawForestBackground(ctx, W, H, cam.viewX, cam.viewY, ppm, game.time);
@@ -609,7 +610,10 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
     // 動物とサル：見えている範囲（と少し外）だけ動かす。止めているあいだは動かさない
     const adt = paused ? 0 : dt;
     animals.update(adt, pose.cx, minX, maxX);
-    monkey.update(adt, pose.cx, cam.viewY + H / 2 / ppm, cam.viewHeight, minX, maxX);
+    // サルはタイム・スコアの表示（前のフレームの下端）より下、ライダーの頭より上に出す
+    const camTop = cam.viewY + H / 2 / ppm;
+    const ceilY = camTop - Math.max(lastHudBottom, H * 0.18) / ppm;
+    monkey.update(adt, pose.cx, camTop, ceilY, pose.cy + 2.0, cam.viewX - W / 2 / ppm, cam.viewX + W / 2 / ppm);
     for (const k of animals.calls) audio.animal(k);
     animals.calls.length = 0;
     if (monkey.call) audio.animal('monkey');
@@ -645,6 +649,7 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
   }
   popSigns(toScreen, pose.cx, ppm);
   const hudBottom = screen !== 'title' ? drawHud(dt) : 0;
+  lastHudBottom = hudBottom;
   if (screen !== 'title') {
     // ライダーとバイク（少し余裕をもたせる）
     const [ax0, ay0] = toScreen(pose.cx - 2.2, pose.cy + 3.2);
