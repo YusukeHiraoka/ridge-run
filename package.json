@@ -4,7 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "icons": "node scripts/makeIcons.mjs",
+    "predev": "node scripts/makeIcons.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/makeIcons.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test:course": "esbuild tests/courseTest.ts --bundle --platform=node --log-level=warning --outfile=node_modules/.cache/courseTest.cjs && node node_modules/.cache/courseTest.cjs"

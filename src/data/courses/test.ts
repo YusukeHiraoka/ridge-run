@@ -125,10 +125,10 @@ function build(): CourseData {
   const mud = obstacle({ id: 'mudclimb', name: '泥の登り坂', sign: '泥の登りは開けすぎない', tip: '泥の手前で時速35〜40kmまで勢いをつけ、坂ではアクセルを開け閉め（ポンポン）して空転させない' }, 26);
   mud.marks.push(x);
   const mudFrom = x - 4;
-  ease(26, 6.5);
+  ease(24, 5.8);
   flat(6);
   surfaces.push({ from: mudFrom, to: x, type: 'mud' });
-  ease(12, -6.5);
+  ease(11, -5.8);
   flat(10);
 
   // ⑤ 着地が下り坂のジャンプ

@@ -1,3 +1,8 @@
 node_modules
 dist
 .DS_Store
+# ビルド時にコードで書き出すアイコン
+public/icons/
+# ローカルの環境変数（Supabase のキーなど）
+.env.local
+.env*.local

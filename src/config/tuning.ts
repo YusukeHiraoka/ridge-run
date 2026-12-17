@@ -111,12 +111,12 @@ export const T = {
 
   // ── 路面 ──
   frictionHard: 1.1,
-  frictionMud: 0.5,
+  frictionMud: 0.6,
   frictionWater: 0.75,
   dragMud: 55, // 泥の転がり抵抗 (N/(m/s))
   dragWater: 18, // 水の抵抗 (N/(m/s)²)
   spinGripLoss: 0.25, // 後輪が空転したときに落ちるグリップの割合（固い土）
-  spinGripLossMud: 0.6, // 同じく泥（開けすぎると登れない）
+  spinGripLossMud: 0.45, // 同じく泥（開けすぎると登れない）
 
   // ── 音 ──
   masterVolume: 0.8,
