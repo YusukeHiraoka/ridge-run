@@ -147,6 +147,14 @@ export const T = {
   engineThump: 0.55, // 単気筒のバラバラ感（音量の揺れの深さ）
   engineSub: 0.4, // 低い唸り（半分の周波数）の量
   afterfireChance: 0.5, // アクセルを急に閉じたときのパンッの確率
+
+  // ── スタートダッシュ（カウントダウンの「2」のあいだにアクセルを押し始め、GO まで押し続ける） ──
+  startDashCenter: 1.5, // ちょうどいいタイミング（GO までの残り秒。1.5＝「2」の真ん中）
+  startDashPerfect: 0.15, // PERFECT（ROCKET START!）になる幅（± 秒）
+  startDashGood: 0.45, // GOOD START になる幅（± 秒）。「3」のうちから押していたら空転
+  startBoostAccel: 6, // ブーストの加速（m/s²。GOOD はこの6割）
+  startBoostTime: 1.6, // ブーストの長さ（秒）
+  startSpinTime: 0.8, // 早すぎたときに後輪が空転する長さ（秒）
 };
 
 export type TuningKey = keyof typeof T;
@@ -224,6 +232,17 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['engineThump', 'バラバラ感', 0, 1, 0.01],
       ['engineSub', '低い唸り', 0, 1, 0.01],
       ['afterfireChance', 'アフターファイア確率', 0, 1, 0.05],
+    ],
+  },
+  {
+    name: 'スタートダッシュ',
+    items: [
+      ['startDashCenter', 'ちょうどいい瞬間（GOまでの秒）', 1, 2, 0.05],
+      ['startDashPerfect', 'ROCKET START の幅（±秒）', 0.02, 0.5, 0.01],
+      ['startDashGood', 'GOOD START の幅（±秒）', 0.05, 0.5, 0.01],
+      ['startBoostAccel', 'ブーストの加速', 0, 20, 0.5],
+      ['startBoostTime', 'ブーストの長さ (秒)', 0, 4, 0.1],
+      ['startSpinTime', '早すぎたときの空転 (秒)', 0, 2, 0.05],
     ],
   },
   {

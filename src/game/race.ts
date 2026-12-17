@@ -1,5 +1,6 @@
 import type { BikeInput } from '../physics/bike';
 import { STEP, type Game } from './game';
+import { T } from '../config/tuning';
 
 // タイムアタックの進行：カウントダウン → 走行（タイム・区間タイム・ゴーストの記録）→ ゴール
 
@@ -16,15 +17,30 @@ export interface BestRecord {
   ghost: Float32Array;
 }
 
-export type RaceEvent = { type: 'count'; n: number } | { type: 'go' } | { type: 'split'; index: number; time: number; diff: number | null } | { type: 'finish' };
+export type StartKind = 'perfect' | 'good' | 'early' | null;
+
+export type RaceEvent = { type: 'count'; n: number } | { type: 'go'; start: StartKind } | { type: 'split'; index: number; time: number; diff: number | null } | { type: 'finish' };
 
 const COUNT_TIME = 3;
 const idle: BikeInput = { throttle: false, brake: true, lean: 0 };
+
+/**
+ * スタートダッシュの判定。pressAt：アクセルを押し続けはじめたときの GO までの残り秒（押していなければ null）。
+ * 「3」のうちから押していたら早すぎ（空転）。「2」のちょうどいい瞬間の近くなら PERFECT / GOOD。それ以外は普通のスタート
+ */
+export function judgeStart(pressAt: number | null): StartKind {
+  if (pressAt === null) return null;
+  if (pressAt > 2) return 'early';
+  const d = Math.abs(pressAt - T.startDashCenter);
+  return d <= T.startDashPerfect ? 'perfect' : d <= T.startDashGood ? 'good' : null;
+}
 
 export class Race {
   state: 'countdown' | 'racing' | 'finished' = 'countdown';
   /** カウントダウンの残り（秒） */
   countdown = COUNT_TIME;
+  /** アクセルを押し続けはじめたときのカウントダウンの残り（離したら null） */
+  private pressAt: number | null = null;
   steps = 0;
   splits: number[] = [];
   crashes = 0;
@@ -52,6 +68,7 @@ export class Race {
     this.game.restart();
     this.state = 'countdown';
     this.countdown = COUNT_TIME;
+    this.pressAt = null;
     this.steps = 0;
     this.splits = [];
     this.crashes = 0;
@@ -85,10 +102,14 @@ export class Race {
     const from = g.events.length;
     if (this.state === 'countdown') {
       const before = Math.ceil(this.countdown);
+      if (!input.throttle) this.pressAt = null;
+      else if (this.pressAt === null) this.pressAt = this.countdown;
       this.countdown -= STEP;
       if (this.countdown <= 0) {
         this.state = 'racing';
-        this.events.push({ type: 'go' });
+        const start = judgeStart(this.pressAt);
+        if (start) g.startDash(start);
+        this.events.push({ type: 'go', start });
       } else if (Math.ceil(this.countdown) !== before) this.events.push({ type: 'count', n: Math.ceil(this.countdown) });
       // カウントダウン中はその場に固定。入力はアクセルの空ぶかしの音にだけ使う（GO の瞬間に固定を外す）
       g.hold = this.state === 'countdown';

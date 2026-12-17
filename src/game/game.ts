@@ -65,6 +65,11 @@ export class Game {
   hold = false;
   /** ゴール済み（このあとはクラッシュしない） */
   finished = false;
+  /** スタートダッシュのブーストの残り（秒）と強さ（1＝PERFECT） */
+  startBoost = 0;
+  private startBoostMul = 1;
+  /** 早すぎたスタートで後輪が空転している残り（秒） */
+  startSpin = 0;
   /** 最後に通過したチェックポイントの番号（-1=スタート） */
   checkpoint = -1;
   /** 後輪が最後に急な登りにいてからの時間 */
@@ -116,6 +121,8 @@ export class Game {
       let f = this.terrain.friction(surface) * T.tireGrip;
       // 後輪が空転しているとグリップが落ちる（開けすぎると泥の登りで進まない）
       if (t === 'rear') f *= 1 - Math.min(1, Math.max(0, (this.slip - 1.5) / 4)) * (surface === 'mud' ? T.spinGripLossMud : T.spinGripLoss);
+      // 早すぎたスタート：後輪がほとんど地面をつかまず、空転してもたつく
+      if (t === 'rear' && this.startSpin > 0) f *= 0.04;
       c.setFriction(f);
     });
   }
@@ -188,6 +195,8 @@ export class Game {
     }
     this.crashTimer = 0;
     this.crashRequested = null;
+    this.startBoost = 0;
+    this.startSpin = 0;
     this.flipHold = 0;
     this.climbTime = 9;
     this.slip = 0;
@@ -206,9 +215,23 @@ export class Game {
     for (const w of this.wheels) w.prevVel.set(w.body.getLinearVelocity());
 
     bike.update(input, dt, active, this.hold);
+    // スタートダッシュ：アクセルを押しているあいだ、坂に沿って前へ押す（最後の0.4秒で弱める）
+    const boosting = this.startBoost > 0 && input.throttle && active && !this.hold;
+    let boostF = 0;
+    if (boosting) {
+      bike.rpm = Math.max(bike.rpm, T.maxRpm * 0.9); // エンジンを吹け上がらせる
+      const mass = bike.chassis.getMass() + bike.rear.getMass() + bike.front.getMass();
+      boostF = mass * T.startBoostAccel * this.startBoostMul * Math.min(1, this.startBoost / 0.4);
+    }
+    this.startBoost = boosting ? this.startBoost - dt : 0;
+    if (this.startSpin > 0) this.startSpin -= dt;
     // 2回に分けて進める：着地の一瞬でサスがストロークを突き抜けにくくなる
     let bottom = 0;
     for (let i = 0; i < SUBSTEPS; i++) {
+      if (boostF && bike.rearContacts > 0) {
+        const s = this.terrain.slopeAt(bike.chassis.getPosition().x);
+        bike.chassis.applyForceToCenter(new Vec2(Math.cos(s) * boostF, Math.sin(s) * boostF));
+      }
       bike.substep(dt / SUBSTEPS);
       bottom = Math.max(bottom, bike.bottomOut);
       this.applyDrag();
@@ -454,6 +477,25 @@ export class Game {
         if (r() < 0.2 + Math.min(0.4, this.slip * 0.04))
           this.particles.spawn(P.Pebble, cx, cy + 0.05, bx * kick * 0.8, by * kick * 0.5 + 2 + r() * 3, 0.03 + r() * 0.035, 1.5, C.dust);
       }
+    }
+  }
+
+  /** スタートダッシュの判定結果を受け取る（GO の瞬間に Race が呼ぶ） */
+  startDash(kind: 'perfect' | 'good' | 'early') {
+    if (kind === 'early') {
+      this.startSpin = T.startSpinTime;
+      return;
+    }
+    this.startBoost = T.startBoostTime;
+    this.startBoostMul = kind === 'perfect' ? 1 : 0.6;
+    // 後輪から土ぼこりがドッと上がる
+    const p = this.bike.rear.getPosition();
+    const y = p.y - GEO.wheelR;
+    const n = kind === 'perfect' ? 40 : 22;
+    for (let i = 0; i < n; i++) {
+      const r = this.rng();
+      this.dust(p.x - 0.1, y, -2 - r * 5, 0.4 + this.rng() * 2.4, 1.3 + this.rng() * 0.8, C.dust);
+      if (i % 3 === 0) this.particles.spawn(P.Pebble, p.x, y + 0.05, -2 - r * 4, 2 + this.rng() * 3, 0.03 + this.rng() * 0.03, 1.5, C.dust);
     }
   }
 

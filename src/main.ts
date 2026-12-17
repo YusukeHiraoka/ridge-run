@@ -324,8 +324,20 @@ function handleRaceEvents() {
         audio.beep(false);
         break;
       case 'go':
-        tricks.show('GO!', 'hype', 70 * hudScale(), '', true, 0.9);
         audio.beep(true);
+        // スタートダッシュが決まったら、真ん中の GO! の代わりにその文字を出す（重ならないように）
+        if (e.start === 'perfect') {
+          tricks.show('ROCKET START!', 'flip', 54 * hudScale(), '', true, 1.4);
+          audio.trick(rankLevel('flip'));
+          audio.rocket(true);
+        } else if (e.start === 'good') {
+          tricks.show('GOOD START', 'nice', 54 * hudScale(), '', true, 1.2);
+          audio.trick(rankLevel('nice'));
+          audio.rocket(false);
+        } else {
+          tricks.show('GO!', 'hype', 70 * hudScale(), '', true, 0.9);
+          if (e.start === 'early') audio.wheelspin();
+        }
         break;
       case 'split':
         split = { ...e, age: 0 };

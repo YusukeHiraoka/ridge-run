@@ -552,5 +552,57 @@ course.obstacles.forEach((o, i) => {
   }
 }
 
+
+// ───────── 9. スタートダッシュ ─────────
+{
+  console.log('\n## 9. スタートダッシュ（アクセルを押し始めるタイミングと、GO から 25m 進むまでの時間）');
+  const run = (pressAt: number | null) => {
+    const g = new Game(course);
+    const r = new Race(g, null);
+    const x0 = g.bike.chassis.getPosition().x;
+    let kind: unknown = '-', drift = 0, t = 0, t25 = 0;
+    for (let i = 0; i < 12 / STEP && !t25; i++) {
+      const th = r.state === 'racing' || (pressAt !== null && r.countdown <= pressAt + 1e-9);
+      r.step({ throttle: th, brake: false, lean: 0 });
+      for (const e of r.events) if (e.type === 'go') kind = e.start;
+      r.events.length = 0;
+      const x = g.bike.chassis.getPosition().x;
+      if (r.state === 'countdown') drift = Math.max(drift, Math.abs(x - x0));
+      else {
+        t += STEP;
+        if (x - x0 >= 25) t25 = t;
+      }
+    }
+    return { kind, drift, t25 };
+  };
+  const base = run(null);
+  console.log('| 押し始め | 判定 | カウントダウン中の前後のずれ | 25m まで | 普通のスタートとの差 | 結果 |\n|---|---|---|---|---|---|');
+  const cases: [string, number | null, unknown, (d: number) => boolean][] = [
+    ['押さない', null, null, (d) => d === 0],
+    ['「3」のうち（早すぎ）', 2.5, 'early', (d) => d >= 0.5 && d <= 1],
+    ['「2」の出はじめ', 1.95, null, (d) => Math.abs(d) < 0.15],
+    ['「2」のやや早め', 1.75, 'good', (d) => d < -0.15],
+    ['「2」のちょうどいい瞬間', 1.5, 'perfect', (d) => d < -0.4],
+    ['「1」になってから', 0.8, null, (d) => Math.abs(d) < 0.15],
+  ];
+  for (const [name, at, want, okD] of cases) {
+    const r = run(at);
+    const d = r.t25 - base.t25;
+    const ok = r.kind === want && okD(d) && r.drift <= 0.05;
+    if (!ok) failed++;
+    console.log(`| ${name} | ${r.kind ?? '普通'} | ${(r.drift * 100).toFixed(1)}cm | ${r.t25.toFixed(2)}秒 | ${d >= 0 ? '+' : ''}${d.toFixed(2)}秒 | ${ok ? 'OK' : '**NG**'} |`);
+  }
+  // チェックポイントからの再開ではブーストしない（判定は GO の瞬間だけ）
+  const g = new Game(course);
+  const race = new Race(g, null);
+  while (race.state === 'countdown') race.step({ throttle: false, brake: false, lean: 0 });
+  for (let i = 0; i < 2 / STEP; i++) race.step({ throttle: true, brake: false, lean: 0 });
+  race.rewind();
+  for (let i = 0; i < 0.5 / STEP; i++) race.step({ throttle: true, brake: false, lean: 0 });
+  const ok = g.startBoost === 0 && g.startSpin === 0;
+  if (!ok) failed++;
+  console.log(`| チェックポイントから再開したときは使えない | | | | | ${ok ? 'OK' : '**NG**'} |`);
+}
+
 console.log(failed ? `\n**NG：${failed}件**` : '\n**すべてOK**');
 process.exit(failed ? 1 : 0);

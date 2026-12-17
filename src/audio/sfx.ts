@@ -166,6 +166,22 @@ export class AudioSystem {
     if (level >= 3) for (let i = 0; i < 6; i++) this.tone(end + 0.05 + i * 0.05, 2637 + this.rng() * 1500, 0.08, 0.03, 'sine');
   }
 
+  /** スタートダッシュ：ドンと蹴り出してシューッと伸びる。perfect でより強く */
+  rocket(perfect: boolean) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.thump(t, 110, 40, 0.3, perfect ? 0.8 : 0.5);
+    this.burst(t, perfect ? 0.9 : 0.6, 'bandpass', 700, 1.5, perfect ? 0.35 : 0.22, 2600);
+    this.burst(t + 0.03, 0.5, 'highpass', 4000, 0.6, 0.08);
+  }
+
+  /** 早すぎたスタート：後輪が空転するキュルキュル */
+  wheelspin() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (let i = 0; i < 5; i++) this.burst(t + i * 0.12, 0.14, 'bandpass', 2400 + this.rng() * 600, 8, 0.12);
+  }
+
   /** カウントダウンのピッ（go で高い音） */
   beep(go: boolean) {
     if (!this.ctx) return;
