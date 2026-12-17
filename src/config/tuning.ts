@@ -1,0 +1,194 @@
+// 調整値はすべてここに集める。?debug=1 の調整パネルからその場で変えられる。
+
+export const T = {
+  // ── 世界 ──
+  gravity: 13, // 少し重めにしてジャンプを締まった感じにする (m/s²)
+
+  // ── エンジン・駆動 ──
+  driveTorque: 560, // 1速での後輪トルク (N·m)
+  idleRpm: 1500,
+  maxRpm: 11000,
+  shiftUpRpm: 10000,
+  shiftDownRpm: 5200,
+  shiftCutTime: 0.09, // シフトアップ時に駆動と音が途切れる時間 (秒)
+  engineBrake: 30, // アクセルを閉じたときの抵抗トルク
+  brakeTorque: 900,
+  tireGrip: 1.0, // 路面摩擦に掛ける倍率
+
+  // ── サスペンション ──
+  // WheelJoint のバネはホイールの質量基準なので、数値はやや高め
+  frontHz: 5.6,
+  frontDamp: 1.1,
+  rearHz: 6.0,
+  rearDamp: 1.2,
+  frontTravel: 0.3, // 底づきまでのストローク (m)
+  rearTravel: 0.32,
+  bottomOutBounce: 0.15, // 底づきで跳ね返る割合 (0=ドスッと止まる)
+
+  // ── 体重移動 ──
+  leanTorqueAir: 300, // 空中で車体を回す力
+  leanTorqueGround: 140, // 地上での回す力（ウィリー・ジャックナイフ）
+  leanShift: 0.2, // 重心を前後にずらす量 (m)
+  airSpinDamp: 1.6, // 空中の回転の止まりやすさ
+  riderSquatGain: 0.012, // 衝撃でライダーが膝・肘を曲げる量
+  riderSquatHz: 4.0,
+
+  // ── 着地 ──
+  landMedium: 6.5, // この速さ(m/s)以上で「中」
+  landLarge: 10.5, // この速さ以上で「大」
+  cleanLandWindow: 0.12, // 前後輪がこの秒数以内に着地したら「きれいな着地」
+  cleanLandAngle: 15, // 斜面とのずれがこの角度以内ならきれい (度)
+  cleanLandBoost: 1.5, // きれいな着地での加速 (m/s)
+  crashLandAngle: 65, // 「中」以上の着地でこれ以上ずれていたらクラッシュ (度)
+
+  // ── カメラ ──
+  camViewHeight: 7, // 縦に見える範囲 (m)
+  camZoomOut: 0.5, // 最高速付近でのズームアウト量（割合）
+  camLookAhead: 0.45, // 進む方向の先を見る量（速度×秒）
+  camFollowX: 9, // 横の追従の速さ
+  camFollowY: 4.5, // 縦の追従の速さ（低いほど着地でカメラが沈む）
+  camScreenY: 0.12, // バイクを画面中央からどれだけ下に置くか（割合）
+  shakeScale: 1.0, // 揺れ全体の倍率（0で揺れなし）
+  shakeMaxOffset: 0.45, // 最大の揺れ幅 (m)
+  shakeMaxAngle: 0.045, // 最大の傾き (rad)
+  shakeFreq: 22, // 揺れの細かさ
+  traumaDecay: 1.6, // トラウマ値が減る速さ (/秒)
+  traumaSmall: 0.1,
+  traumaMedium: 0.35,
+  traumaLarge: 0.7,
+  zoomPunch: 0.08, // 大きな着地で画面が縮む量
+
+  // ── パーティクル ──
+  particleMax: 800,
+  dustAmount: 1.0,
+  dustSize: 1.0,
+  dustLife: 1.0,
+  mudAmount: 1.0,
+  waterAmount: 1.0,
+  landDustAmount: 1.0,
+
+  // ── 路面 ──
+  frictionHard: 1.1,
+  frictionMud: 0.5,
+  frictionWater: 0.75,
+  dragMud: 55, // 泥の転がり抵抗 (N/(m/s))
+  dragWater: 18, // 水の抵抗 (N/(m/s)²)
+
+  // ── 音 ──
+  masterVolume: 0.8,
+  engineVolume: 0.55,
+  sfxVolume: 0.9,
+  engineBrightness: 1.0, // ローパスの開き具合
+  engineResonance: 3.0, // ローパスのクセ（Q）
+  engineRoughness: 1.0, // 吸排気ノイズの量
+  engineDrive: 2.2, // 歪みの強さ
+  engineThump: 0.55, // 単気筒のバラバラ感（音量の揺れの深さ）
+  engineSub: 0.4, // 低い唸り（半分の周波数）の量
+  afterfireChance: 0.5, // アクセルを急に閉じたときのパンッの確率
+};
+
+export type TuningKey = keyof typeof T;
+
+/** 調整パネルの項目 [キー, 表示名, 最小, 最大, 刻み] をグループごとに並べる */
+export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, number, number][] }[] = [
+  {
+    name: 'サスペンション',
+    items: [
+      ['frontHz', 'フロントのバネ (Hz)', 1, 12, 0.1],
+      ['frontDamp', 'フロントの減衰', 0.05, 3, 0.05],
+      ['rearHz', 'リアのバネ (Hz)', 1, 12, 0.1],
+      ['rearDamp', 'リアの減衰', 0.05, 3, 0.05],
+      ['frontTravel', 'フロントのストローク (m)', 0.1, 0.5, 0.01],
+      ['rearTravel', 'リアのストローク (m)', 0.1, 0.5, 0.01],
+      ['bottomOutBounce', '底づきの跳ね返り', 0, 1, 0.05],
+      ['riderSquatGain', 'ライダーの沈み込み', 0, 0.04, 0.001],
+      ['riderSquatHz', 'ライダーの戻りの速さ', 1, 10, 0.1],
+    ],
+  },
+  {
+    name: 'カメラ',
+    items: [
+      ['shakeScale', '揺れの倍率', 0, 3, 0.05],
+      ['shakeMaxOffset', '揺れ幅 (m)', 0, 1.5, 0.01],
+      ['shakeMaxAngle', '揺れの傾き', 0, 0.15, 0.005],
+      ['shakeFreq', '揺れの細かさ', 2, 50, 1],
+      ['traumaDecay', '揺れが収まる速さ', 0.3, 5, 0.1],
+      ['traumaSmall', '着地「小」の揺れ', 0, 1, 0.01],
+      ['traumaMedium', '着地「中」の揺れ', 0, 1, 0.01],
+      ['traumaLarge', '着地「大」の揺れ', 0, 1, 0.01],
+      ['zoomPunch', 'ズームパンチ', 0, 0.3, 0.01],
+      ['camViewHeight', '見える高さ (m)', 4, 20, 0.5],
+      ['camZoomOut', '速度でのズームアウト', 0, 1, 0.05],
+      ['camLookAhead', '先読み', 0, 1.5, 0.05],
+      ['camFollowX', '横の追従', 1, 20, 0.5],
+      ['camFollowY', '縦の追従', 1, 20, 0.5],
+      ['camScreenY', 'バイクの画面位置', -0.3, 0.4, 0.01],
+    ],
+  },
+  {
+    name: 'パーティクル',
+    items: [
+      ['particleMax', '上限', 100, 2000, 50],
+      ['dustAmount', '土ぼこりの量', 0, 3, 0.05],
+      ['dustSize', '土ぼこりの大きさ', 0.3, 3, 0.05],
+      ['dustLife', '土ぼこりの残り時間', 0.3, 3, 0.05],
+      ['mudAmount', '泥はねの量', 0, 3, 0.05],
+      ['waterAmount', '水しぶきの量', 0, 3, 0.05],
+      ['landDustAmount', '着地の土煙の量', 0, 3, 0.05],
+    ],
+  },
+  {
+    name: 'エンジン音',
+    items: [
+      ['masterVolume', '全体の音量', 0, 1, 0.01],
+      ['engineVolume', 'エンジン音量', 0, 1, 0.01],
+      ['sfxVolume', '効果音量', 0, 1, 0.01],
+      ['engineBrightness', '明るさ（ローパス）', 0.2, 3, 0.05],
+      ['engineResonance', 'クセ（Q）', 0.3, 12, 0.1],
+      ['engineRoughness', '荒さ（ノイズ）', 0, 3, 0.05],
+      ['engineDrive', '歪み', 0, 8, 0.1],
+      ['engineThump', 'バラバラ感', 0, 1, 0.01],
+      ['engineSub', '低い唸り', 0, 1, 0.01],
+      ['afterfireChance', 'アフターファイア確率', 0, 1, 0.05],
+    ],
+  },
+  {
+    name: '駆動・体重移動',
+    items: [
+      ['gravity', '重力', 5, 25, 0.5],
+      ['driveTorque', 'トルク', 100, 1500, 10],
+      ['maxRpm', '回転数の上限', 6000, 14000, 100],
+      ['shiftUpRpm', 'シフトアップ回転数', 5000, 13500, 100],
+      ['shiftDownRpm', 'シフトダウン回転数', 2000, 9000, 100],
+      ['shiftCutTime', 'シフトの途切れ (秒)', 0, 0.3, 0.01],
+      ['engineBrake', 'エンジンブレーキ', 0, 200, 5],
+      ['brakeTorque', 'ブレーキ', 100, 3000, 50],
+      ['tireGrip', 'タイヤのグリップ', 0.3, 2, 0.05],
+      ['leanTorqueAir', '空中の回転力', 0, 1000, 10],
+      ['leanTorqueGround', '地上の回転力', 0, 600, 10],
+      ['leanShift', '重心移動 (m)', 0, 0.5, 0.01],
+      ['airSpinDamp', '空中の回転の止まりやすさ', 0, 6, 0.1],
+    ],
+  },
+  {
+    name: '着地',
+    items: [
+      ['landMedium', '「中」の速さ (m/s)', 1, 10, 0.1],
+      ['landLarge', '「大」の速さ (m/s)', 3, 20, 0.1],
+      ['cleanLandWindow', 'きれいな着地の時間差 (秒)', 0, 0.4, 0.01],
+      ['cleanLandAngle', 'きれいな着地の角度 (度)', 0, 45, 1],
+      ['cleanLandBoost', 'きれいな着地の加速', 0, 5, 0.1],
+      ['crashLandAngle', 'クラッシュする角度 (度)', 20, 120, 1],
+    ],
+  },
+  {
+    name: '路面',
+    items: [
+      ['frictionHard', '固い土の摩擦', 0.1, 2, 0.05],
+      ['frictionMud', '泥の摩擦', 0.05, 2, 0.05],
+      ['frictionWater', '水たまりの摩擦', 0.05, 2, 0.05],
+      ['dragMud', '泥の抵抗', 0, 200, 1],
+      ['dragWater', '水の抵抗', 0, 80, 1],
+    ],
+  },
+];

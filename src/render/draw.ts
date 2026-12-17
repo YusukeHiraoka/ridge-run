@@ -1,0 +1,367 @@
+import { FRONT_AXIS, GEO } from '../physics/bike';
+import type { Terrain } from '../physics/terrain';
+import type { Surface } from '../data/courses/test';
+
+/** 補間済みのバイクの姿勢（描画用） */
+export interface BikePose {
+  cx: number; cy: number; ca: number; // 車体
+  rx: number; ry: number; ra: number; // 後輪
+  fx: number; fy: number; fa: number; // 前輪
+  rearSpin: number; frontSpin: number; // 角速度
+  lean: number;
+  squat: number;
+}
+
+const SKY_TOP = '#5f9bd0';
+const SKY_HORIZON = '#f2dcb8';
+const HILLS = [
+  { par: 0.06, base: 0.52, amp: 0.13, freq: 0.006, color: '#a7b9cc' },
+  { par: 0.16, base: 0.62, amp: 0.1, freq: 0.014, color: '#7f9a92' },
+  { par: 0.34, base: 0.72, amp: 0.08, freq: 0.03, color: '#5c7a5e' },
+];
+
+/** 空と遠景（画面座標）。par＝カメラに対する動きの割合 */
+export function drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number, camX: number, camY: number, ppm: number) {
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, SKY_TOP);
+  g.addColorStop(0.75, SKY_HORIZON);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  // 太陽（左上）。パーティクルの明るい側もこちらに合わせている
+  const sx = w * 0.22;
+  const sy = h * 0.2;
+  const sun = ctx.createRadialGradient(sx, sy, 0, sx, sy, h * 0.35);
+  sun.addColorStop(0, 'rgba(255,248,225,0.95)');
+  sun.addColorStop(0.12, 'rgba(255,240,200,0.6)');
+  sun.addColorStop(1, 'rgba(255,230,190,0)');
+  ctx.fillStyle = sun;
+  ctx.fillRect(0, 0, w, h);
+
+  const step = Math.max(4, w / 120);
+  for (const L of HILLS) {
+    const off = -camY * L.par * ppm * 0.5;
+    ctx.fillStyle = L.color;
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let sx2 = 0; sx2 <= w + step; sx2 += step) {
+      const wx = (sx2 - w / 2) / ppm + camX * L.par;
+      const n = Math.sin(wx * L.freq * 6.28) * 0.6 + Math.sin(wx * L.freq * 2.1 * 6.28 + 1.3) * 0.3 + Math.sin(wx * L.freq * 5.3 * 6.28 + 4) * 0.1;
+      ctx.lineTo(sx2, h * (L.base - L.amp * n) + off);
+    }
+    ctx.lineTo(w, h);
+    ctx.fill();
+  }
+}
+
+const SURF: Record<Surface, { band: string; top: string }> = {
+  hard: { band: '#b88857', top: '#e0b682' },
+  mud: { band: '#5e4129', top: '#7d5a3c' },
+  water: { band: '#6d5a46', top: '#8a7560' },
+};
+
+export function drawTerrain(ctx: CanvasRenderingContext2D, t: Terrain, minX: number, maxX: number, bottom: number, top: number) {
+  const i0 = Math.max(0, t.index(minX) - 1);
+  const i1 = Math.min(t.xs.length - 1, t.index(maxX) + 2);
+  const path = new Path2D();
+  path.moveTo(t.xs[i0], bottom);
+  for (let i = i0; i <= i1; i++) path.lineTo(t.xs[i], t.ys[i]);
+  path.lineTo(t.xs[i1], bottom);
+  path.closePath();
+  const g = ctx.createLinearGradient(0, top, 0, bottom);
+  g.addColorStop(0, '#8f6542');
+  g.addColorStop(0.5, '#5b3f2b');
+  g.addColorStop(1, '#2c1f17');
+  ctx.fillStyle = g;
+  ctx.fill(path);
+
+  // 表面の明るい縁取り（地面の内側だけに描く）
+  ctx.save();
+  ctx.clip(path);
+  ctx.lineJoin = 'round';
+  const stroke = (from: number, to: number, s: Surface) => {
+    const a = Math.max(i0, t.index(from));
+    const b = Math.min(i1, t.index(to) + 1);
+    if (b <= a) return;
+    ctx.beginPath();
+    ctx.moveTo(t.xs[a], t.ys[a]);
+    for (let i = a + 1; i <= b; i++) ctx.lineTo(t.xs[i], t.ys[i]);
+    ctx.strokeStyle = SURF[s].band;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    ctx.strokeStyle = SURF[s].top;
+    ctx.lineWidth = 0.14;
+    ctx.stroke();
+  };
+  stroke(minX - 1, maxX + 1, 'hard');
+  for (const s of t.course.surfaces) if (s.to > minX && s.from < maxX) stroke(s.from, s.to, s.type);
+  ctx.restore();
+}
+
+/** 水たまり。front=true のときはバイクの手前に半透明で重ねる */
+export function drawWater(ctx: CanvasRenderingContext2D, t: Terrain, minX: number, maxX: number, time: number, front: boolean) {
+  for (const w of t.course.water) {
+    if (w.to < minX || w.from > maxX) continue;
+    ctx.beginPath();
+    ctx.moveTo(w.from, w.level);
+    // 水面のさざ波
+    for (let x = w.from; x <= w.to; x += 0.5) ctx.lineTo(x, w.level + Math.sin(x * 2.1 + time * 3) * 0.025);
+    ctx.lineTo(w.to, w.level);
+    for (let i = t.index(w.to); i >= t.index(w.from); i--) ctx.lineTo(t.xs[i], Math.min(w.level, t.ys[i]));
+    ctx.closePath();
+    ctx.fillStyle = front ? 'rgba(120,180,215,0.38)' : 'rgba(40,90,125,0.9)';
+    ctx.fill();
+    if (front) {
+      ctx.beginPath();
+      ctx.moveTo(w.from, w.level);
+      for (let x = w.from; x <= w.to; x += 0.5) ctx.lineTo(x, w.level + Math.sin(x * 2.1 + time * 3) * 0.025);
+      ctx.strokeStyle = 'rgba(235,248,255,0.8)';
+      ctx.lineWidth = 0.05;
+      ctx.stroke();
+    }
+  }
+}
+
+export function drawFinish(ctx: CanvasRenderingContext2D, t: Terrain) {
+  const x = t.course.finish;
+  const y = t.heightAt(x);
+  ctx.fillStyle = '#eee';
+  ctx.fillRect(x - 0.05, y, 0.1, 3.2);
+  for (let i = 0; i < 4; i++)
+    for (let j = 0; j < 3; j++) {
+      ctx.fillStyle = (i + j) % 2 ? '#222' : '#fff';
+      ctx.fillRect(x + 0.05 + i * 0.25, y + 2.45 + j * 0.25, 0.25, 0.25);
+    }
+}
+
+// ───────── バイクとライダー ─────────
+
+type V = { x: number; y: number };
+const v = (x: number, y: number): V => ({ x, y });
+const add = (a: V, b: V, k = 1): V => v(a.x + b.x * k, a.y + b.y * k);
+
+/** 2本の骨の IK（膝・肘の位置） */
+function ik(a: V, c: V, l1: number, l2: number, bend: number): V {
+  const dx = c.x - a.x;
+  const dy = c.y - a.y;
+  const d = Math.min(l1 + l2 - 1e-4, Math.max(Math.abs(l1 - l2) + 1e-4, Math.hypot(dx, dy)));
+  const ux = dx / Math.hypot(dx, dy);
+  const uy = dy / Math.hypot(dx, dy);
+  const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+  return v(a.x + ux * along - uy * h * bend, a.y + uy * along + ux * h * bend);
+}
+
+function line(ctx: CanvasRenderingContext2D, a: V, b: V, w: number, color: string) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = w;
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.stroke();
+}
+
+function poly(ctx: CanvasRenderingContext2D, pts: number[], color: string) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(pts[0], pts[1]);
+  for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawWheel(ctx: CanvasRenderingContext2D, x: number, y: number, ang: number, spin: number) {
+  const R = GEO.wheelR;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = '#1c1c1f';
+  ctx.beginPath();
+  ctx.arc(0, 0, R, 0, Math.PI * 2);
+  ctx.fill();
+  // ブロックタイヤの山（回転が見える）
+  ctx.rotate(ang);
+  ctx.fillStyle = '#2d2d31';
+  for (let i = 0; i < 20; i++) {
+    ctx.rotate((Math.PI * 2) / 20);
+    ctx.fillRect(R - 0.035, -0.025, 0.05, 0.05);
+  }
+  ctx.fillStyle = '#3a3a3f';
+  ctx.beginPath();
+  ctx.arc(0, 0, R - 0.06, 0, Math.PI * 2);
+  ctx.fill();
+  const fast = Math.min(1, Math.max(0, (Math.abs(spin) - 12) / 25));
+  // スポーク。速く回ると残像の円盤になる
+  ctx.strokeStyle = `rgba(200,205,212,${0.9 - fast * 0.7})`;
+  ctx.lineWidth = 0.012;
+  ctx.beginPath();
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    ctx.moveTo(Math.cos(a) * 0.05, Math.sin(a) * 0.05);
+    ctx.lineTo(Math.cos(a + 0.3) * 0.27, Math.sin(a + 0.3) * 0.27);
+  }
+  ctx.stroke();
+  if (fast > 0) {
+    ctx.fillStyle = `rgba(170,175,185,${fast * 0.35})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.27, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = '#c9ced6';
+  ctx.lineWidth = 0.03;
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.275, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#8d939c';
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.05, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+const BODY = '#1fb5a5'; // 車体色（架空のチームカラー）
+const BODY_DARK = '#168478';
+const JERSEY = '#f06a4f';
+const JERSEY_DARK = '#b84a36';
+const PANTS = '#25324a';
+const PANTS_DARK = '#18202f';
+
+export function drawBike(ctx: CanvasRenderingContext2D, p: BikePose) {
+  drawWheel(ctx, p.rx, p.ry, p.ra, p.rearSpin);
+  drawWheel(ctx, p.fx, p.fy, p.fa, p.frontSpin);
+
+  ctx.save();
+  ctx.translate(p.cx, p.cy);
+  ctx.rotate(p.ca);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // ホイール位置を車体ローカルへ
+  const c = Math.cos(-p.ca);
+  const s = Math.sin(-p.ca);
+  const local = (x: number, y: number) => v((x - p.cx) * c - (y - p.cy) * s, (x - p.cx) * s + (y - p.cy) * c);
+  const ra = local(p.rx, p.ry);
+  const fa = local(p.fx, p.fy);
+
+  // ライダー（ひざ・ひじはIK）
+  const sq = p.squat;
+  const lean = p.lean;
+  let hip = v(-0.27 + lean * 0.13 - sq * 0.05, 0.8 - sq * 0.2 - Math.max(0, -lean) * 0.1);
+  const ta = 0.55 + lean * 0.38 + sq * 0.3; // 上体の前傾（ラジアン）
+  let shoulder = add(hip, v(Math.sin(ta), Math.cos(ta)), 0.52);
+  // 腕が届かないときは上体ごとハンドルへ引き寄せる
+  const reach = 0.66;
+  const toBar = v(GEO.bar.x - shoulder.x, GEO.bar.y - shoulder.y);
+  const dl = Math.hypot(toBar.x, toBar.y);
+  if (dl > reach) {
+    const k = (dl - reach) / dl;
+    hip = add(hip, toBar, k);
+    shoulder = add(shoulder, toBar, k);
+  }
+  const head = add(shoulder, v(Math.sin(ta * 0.5) * 0.2, Math.cos(ta * 0.5) * 0.2));
+  const knee = ik(hip, GEO.peg, 0.47, 0.47, -1);
+  const elbow = ik(shoulder, GEO.bar, 0.35, 0.33, -1);
+
+  // 奥側の脚と腕（暗い色）
+  line(ctx, hip, knee, 0.15, PANTS_DARK);
+  line(ctx, knee, GEO.peg, 0.12, PANTS_DARK);
+  line(ctx, shoulder, elbow, 0.1, JERSEY_DARK);
+  line(ctx, elbow, GEO.bar, 0.085, JERSEY_DARK);
+
+  // スイングアームとリアサス（縮みに合わせて伸び縮み）
+  const pivot = GEO.pivot;
+  line(ctx, pivot, ra, 0.075, '#4a4f57');
+  const link = add(pivot, v(ra.x - pivot.x, ra.y - pivot.y), 0.38);
+  drawShock(ctx, GEO.shockTop, link);
+
+  // フレーム・エンジン・マフラー
+  line(ctx, v(GEO.head.x, GEO.head.y - 0.05), v(0.16, -0.2), 0.05, '#9aa2ad');
+  line(ctx, v(GEO.head.x, GEO.head.y - 0.02), v(-0.14, 0.24), 0.05, '#9aa2ad');
+  line(ctx, v(-0.14, 0.24), v(-0.16, -0.08), 0.05, '#9aa2ad');
+  poly(ctx, [-0.18, 0.06, 0.22, 0.1, 0.3, -0.16, 0.04, -0.27, -0.19, -0.17], '#3b3f46');
+  poly(ctx, [-0.08, 0.02, 0.14, 0.04, 0.18, -0.12, -0.04, -0.17], '#555b64');
+  ctx.strokeStyle = '#7d8590';
+  ctx.lineWidth = 0.06;
+  ctx.beginPath();
+  ctx.moveTo(0.22, 0.0);
+  ctx.quadraticCurveTo(0.1, -0.3, -0.25, 0.05);
+  ctx.lineTo(-0.45, 0.2);
+  ctx.stroke();
+  poly(ctx, [-0.38, 0.24, -0.78, 0.33, -0.8, 0.22, -0.4, 0.14], '#5e646d');
+
+  // 外装（リアフェンダー・サイドカバー・シート・タンク）
+  poly(ctx, [-0.05, 0.38, -0.62, 0.43, -0.95, 0.47, -0.9, 0.4, -0.5, 0.27, -0.1, 0.2], '#f2f2ef');
+  poly(ctx, [-0.12, 0.36, -0.48, 0.38, -0.42, 0.24, -0.12, 0.22], BODY);
+  line(ctx, v(0.12, 0.45), v(-0.55, 0.46), 0.075, '#26282c');
+  poly(ctx, [0.44, 0.47, 0.08, 0.5, -0.02, 0.36, 0.16, 0.16, 0.4, 0.26], BODY);
+  poly(ctx, [0.36, 0.33, 0.18, 0.2, 0.12, 0.26, 0.3, 0.4], BODY_DARK);
+
+  // フロントフォーク：インナー（細い銀）がアウター（太い）に出入りして沈み込みが見える
+  const A = FRONT_AXIS;
+  const H = GEO.head;
+  // 大きな着地で一瞬ストロークを越えても、インナーがヘッドを突き抜けて見えないように
+  const lower = Math.min(0.44, Math.hypot(H.x - fa.x, H.y - fa.y) - 0.04);
+  line(ctx, fa, add(fa, A, lower), 0.045, '#d8dde3');
+  line(ctx, add(H, A, 0.02), add(H, A, -0.42), 0.075, '#c8a24a');
+  line(ctx, fa, add(fa, A, 0.06), 0.06, '#3e434a');
+  // フロントフェンダー（ホイールと一緒に動く）
+  const fe = add(fa, A, GEO.wheelR + 0.07);
+  const px = A.y;
+  const py = -A.x; // フォークに垂直（前向き）
+  ctx.strokeStyle = '#f2f2ef';
+  ctx.lineWidth = 0.05;
+  ctx.beginPath();
+  ctx.moveTo(fe.x - px * 0.28, fe.y - py * 0.28 - 0.03);
+  ctx.quadraticCurveTo(fe.x + px * 0.05, fe.y + py * 0.05 + 0.04, fe.x + px * 0.32, fe.y + py * 0.32 - 0.05);
+  ctx.stroke();
+  // ゼッケン
+  poly(ctx, [0.5, 0.56, 0.62, 0.48, 0.58, 0.28, 0.47, 0.34], '#f2f2ef');
+  line(ctx, H, GEO.bar, 0.04, '#33373d');
+  line(ctx, v(GEO.bar.x - 0.04, GEO.bar.y), v(GEO.bar.x + 0.05, GEO.bar.y + 0.01), 0.05, '#222');
+
+  // 手前の脚・胴・腕・ヘルメット
+  line(ctx, hip, knee, 0.17, PANTS);
+  line(ctx, knee, GEO.peg, 0.13, PANTS);
+  poly(ctx, [GEO.peg.x - 0.09, GEO.peg.y - 0.04, GEO.peg.x + 0.13, GEO.peg.y - 0.04, GEO.peg.x + 0.1, GEO.peg.y + 0.12, GEO.peg.x - 0.06, GEO.peg.y + 0.14], '#e9e9e4');
+  line(ctx, hip, shoulder, 0.26, JERSEY);
+  line(ctx, add(hip, v(Math.sin(ta), Math.cos(ta)), 0.12), add(hip, v(Math.sin(ta), Math.cos(ta)), 0.32), 0.27, '#ffffff');
+  line(ctx, shoulder, elbow, 0.11, JERSEY);
+  line(ctx, elbow, GEO.bar, 0.095, JERSEY);
+  ctx.fillStyle = '#222';
+  ctx.beginPath();
+  ctx.arc(GEO.bar.x, GEO.bar.y, 0.05, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.save();
+  ctx.translate(head.x, head.y);
+  ctx.rotate(-ta * 0.5);
+  ctx.fillStyle = '#f4f4f0';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 0.16, 0.15, 0, 0, Math.PI * 2);
+  ctx.fill();
+  poly(ctx, [0.05, 0.08, 0.26, 0.06, 0.18, 0.02, 0.06, 0.03], BODY); // バイザー
+  poly(ctx, [0.1, -0.02, 0.17, -0.05, 0.16, -0.15, 0.05, -0.13], '#f4f4f0'); // あご
+  poly(ctx, [0.06, 0.03, 0.17, 0.02, 0.15, -0.05, 0.05, -0.04], '#2a2f3a'); // ゴーグル
+  line(ctx, v(-0.14, 0.02), v(0.04, 0.12), 0.03, BODY);
+  ctx.restore();
+
+  ctx.restore();
+}
+
+/** リアサス：コイルの巻きが縮みに合わせて詰まる */
+function drawShock(ctx: CanvasRenderingContext2D, top: V, bot: V) {
+  const dx = bot.x - top.x;
+  const dy = bot.y - top.y;
+  const len = Math.hypot(dx, dy);
+  const ux = dx / len;
+  const uy = dy / len;
+  line(ctx, top, bot, 0.04, '#cfd4da');
+  ctx.strokeStyle = '#e8b53a';
+  ctx.lineWidth = 0.022;
+  ctx.beginPath();
+  const n = 7;
+  const a = add(top, v(ux, uy), 0.04);
+  const L = len - 0.1;
+  for (let i = 0; i <= n * 2; i++) {
+    const t = i / (n * 2);
+    const side = (i % 2 ? 1 : -1) * 0.045;
+    ctx.lineTo(a.x + ux * L * t - uy * side, a.y + uy * L * t + ux * side);
+  }
+  ctx.stroke();
+}
