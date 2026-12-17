@@ -11,6 +11,7 @@ import { courseRankingWithMe, overallRankingWithMe, type RankRow } from '../net/
 import { online, NetworkError } from '../net/supabase';
 import { COURSES } from '../data/courses';
 import { settings, saveSettings } from '../game/settings';
+import { CPU_SETTINGS, CPU_LABEL, CPU_HINT, type CpuSetting } from '../game/cpu';
 
 // タイトル・リザルト・記録・ランキング・名前登録・引き継ぎの画面（HTMLで重ねる。文字入力とスクロールのため）
 
@@ -35,6 +36,9 @@ const css = `
 .rr-table td.n { text-align: left; max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
 .rr-table tr.me td { background: rgba(255,200,80,0.22); font-weight: 800; }
 .rr-table tr.pick { cursor: pointer; }
+.rr-cpu { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 6px 0; }
+.rr-cpu .rr-btn { padding: 8px 12px; min-width: 0; }
+.rr-cpu .rr-btn.on { background: #2f7bff; color: #fff; box-shadow: 0 0 0 2px #fff inset; }
 .rr-table tr.pick:hover td { background: rgba(255,255,255,0.06); }
 .rr-table tr.sel td { background: rgba(47,123,255,0.35); }
 .rr-vs { display: flex; flex-direction: column; gap: 3px; align-items: center; margin-top: 6px; font-weight: 800; }
@@ -167,6 +171,21 @@ function bikePortrait(id: BikeId, w: number, h: number) {
 
 /** 文字を HTML として安全に入れる */
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** CPUの強さを選ぶボタンの列（設定とレース前の画面で同じもの） */
+function cpuRow() {
+  return `<div class="rr-cpu">${CPU_SETTINGS.map((k) => `<button class="rr-btn${settings.cpu === k ? ' on' : ''}" data-cpu="${k}">${CPU_LABEL[k]}</button>`).join('')}</div>`;
+}
+function cpuRowWire(el: HTMLElement, onChange?: () => void) {
+  el.querySelectorAll<HTMLButtonElement>('[data-cpu]').forEach((b) =>
+    b.addEventListener('click', () => {
+      settings.cpu = b.dataset.cpu as CpuSetting;
+      saveSettings();
+      el.querySelectorAll('[data-cpu]').forEach((x) => x.classList.toggle('on', x === b));
+      onChange?.();
+    }),
+  );
+}
 
 export class Screens {
   private root: HTMLDivElement | null = null;
@@ -586,6 +605,8 @@ export class Screens {
       <h2>設定</h2>
       ${slider('volume', '音量')}
       ${slider('shake', 'カメラの揺れ')}
+      <div class="rr-sub" style="margin-top:8px">CPUライダー</div>
+      ${cpuRow()}
       ${
         o.onReset
           ? `<div class="rr-sub" style="margin-top:10px">この端末の記録をリセット：自己ベスト・ゴースト・記録一覧・送信待ちのタイムを消します。<br>プレイヤー名・色・引き継ぎコードと、オンラインのランキングは消えません</div>
@@ -605,6 +626,7 @@ export class Screens {
         saveSettings();
       }),
     );
+    cpuRowWire(el);
     this.on(el, '[data-a=back]', o.onBack);
     if (o.onTransfer) this.on(el, '[data-a=transfer]', o.onTransfer);
     const reset = o.onReset;
@@ -647,6 +669,7 @@ export class Screens {
     onShareImage: () => void;
     msg?: string; // 最初に出しておく一言
     vs?: { name: string; color: string; time: number }[]; // 勝負した相手
+    place?: string; // CPUとのレースの順位
     onRecords: () => void;
     onTitle: () => void;
   }) {
@@ -664,6 +687,7 @@ export class Screens {
       <div style="margin-top:6px;font-weight:800">${best}</div>
       <div class="rr-sub" style="margin-top:4px">スコア ${o.score.toLocaleString()} ／ クラッシュ ${o.crashes}回${o.localRank ? ` ／ この端末の記録で ${o.localRank}位` : ''}</div>
       <div class="rr-sub">金 ${fmtTime(o.medals.gold)}　銀 ${fmtTime(o.medals.silver)}　銅 ${fmtTime(o.medals.bronze)}</div>
+      ${o.place ? `<div class="rr-vs">${esc(o.place)}</div>` : ''}
       ${
         o.vs?.length
           ? `<div class="rr-vs">${o.vs
@@ -808,6 +832,27 @@ export class Screens {
         if (this.root !== el) return;
         body.innerHTML = `<div class="rr-sub">${e instanceof NetworkError ? '通信できませんでした。電波のよいところでもう一度開いてください' : 'ランキングを読み込めませんでした'}</div>`;
       });
+  }
+
+  /** レースの前に、CPUライダーと走るかと強さを選ぶ（前回の選択を覚えている） */
+  cpuChoice(o: { onGo: () => void; onBack: () => void }) {
+    const el = this.show(`
+      <h2>CPUライダー</h2>
+      <div class="rr-sub">コハル・ガンテツ・レイジの3人と競争する（すり抜ける・半透明）</div>
+      ${cpuRow()}
+      <div class="rr-sub" data-hint></div>
+      <div class="rr-btns">
+        <button class="rr-btn main" data-a="go">スタート</button>
+        <button class="rr-btn" data-a="back">もどる</button>
+      </div>`);
+    const hint = el.querySelector<HTMLElement>('[data-hint]')!;
+    const showHint = () => (hint.textContent = CPU_HINT[settings.cpu]);
+    showHint();
+    cpuRowWire(el, showHint);
+    this.on(el, '[data-a=go]', o.onGo);
+    this.on(el, '[data-a=back]', o.onBack);
+    this.menuKeys(el, o.onBack);
+    el.querySelector<HTMLElement>('[data-a=go]')!.focus();
   }
 
   /** シェア画像の形を選ぶ */

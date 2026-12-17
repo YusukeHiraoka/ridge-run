@@ -20,9 +20,36 @@ import type { BikeInput } from '../src/physics/bike';
 import { T, BIKE_IDS, type BikeId } from '../src/config/tuning';
 import { judgeAir, scoreAir } from '../src/game/tricks';
 import { Race, ghostTimeAtX, GHOST_STRIDE, GHOST_EVERY } from '../src/game/race';
+import fs from 'node:fs';
+import path from 'node:path';
+import { CPU_LEVELS, cpuFile, cpuTimeOk, packGhost, unpackGhost, type CpuFile } from '../src/game/cpu';
 import { state, landingSlope, skilledFor, TECH, type Technique } from '../src/game/autopilot';
 
 const course = process.env.COURSE === 'forest' ? forestCourse : testCourse;
+
+// CPUライダーの走り：このコースの 強さ×バイク がそろっていて、タイムが強さの範囲に入っているか（コースを変えたら npm run cpu で作り直す）
+{
+  const ng: string[] = [];
+  for (const level of CPU_LEVELS)
+    for (const bike of BIKE_IDS) {
+      const f = path.join('public', cpuFile(course.id, level, bike));
+      if (!fs.existsSync(f)) {
+        ng.push(`${f} がない`);
+        continue;
+      }
+      const d = JSON.parse(fs.readFileSync(f, 'utf8')) as CpuFile;
+      const g = unpackGhost(d.ghost);
+      const frames = g.length / GHOST_STRIDE;
+      if (!cpuTimeOk(course, level, d.time)) ng.push(`${f} のタイム ${d.time.toFixed(2)}秒が強さの範囲の外`);
+      if (Math.abs(frames * STEP * GHOST_EVERY - d.time) > 0.2) ng.push(`${f} のゴーストの長さがタイムと合わない`);
+    }
+  // 間引いて戻すと、偶数コマは元のまま・奇数コマはあいだになる
+  const src = new Float32Array(5 * GHOST_STRIDE).map((_, i) => Math.floor(i / GHOST_STRIDE) * 0.5);
+  const back = unpackGhost(packGhost(src));
+  if (back.length !== src.length || back[GHOST_STRIDE] !== 0.5 || back[4 * GHOST_STRIDE] !== 2) ng.push('ゴーストの間引き・補間がおかしい');
+  if (ng.length) throw new Error('CPUライダー：' + ng.join(' / '));
+  console.log('CPUライダーの走り：OK');
+}
 // 1〜9 を走らせるバイク（BIKE=mx / enduro / trail）。10 では3台すべてを比べる
 const BIKE = (process.env.BIKE ?? 'trail') as BikeId;
 // 調整用：OVR='{"mx_power":1.2}' で調整値を上書きして走らせる

@@ -21,6 +21,8 @@ import { loadPlayer } from './net/player';
 import { submit, flushPending, addPending, fetchRival, type Submission, type Rival } from './net/ranking';
 import { NetworkError } from './net/supabase';
 import { ghostTimeAtX } from './game/race';
+import { CPU_RIDERS, cpuFile, cpuLevelOf, unpackGhost, type CpuFile } from './game/cpu';
+import { settings } from './game/settings';
 import { registerName, savePlayer, ERROR_TEXT } from './net/player';
 import { judgeAir, scoreAir } from './game/tricks';
 import { ScoreHud } from './render/scoreHud';
@@ -204,7 +206,7 @@ function showBikes() {
     onPick: (id) => {
       selectBike(id);
       game.setBike(id);
-      startRace();
+      showCpuChoice();
     },
     onBack: showTitle,
   });
@@ -243,6 +245,80 @@ function showTitle() {
     },
     onSettings: showSettings,
   });
+}
+
+// ── CPUライダー：記録した走り（ゴースト）で走る3人。自分のゴースト・勝負の相手とは別に出す ──
+interface Cpu {
+  name: string;
+  color: string;
+  bike: BikeId;
+  time: number;
+  ghost: Float32Array;
+  view: GhostView;
+}
+let cpus: Cpu[] = [];
+let cpusKey = 'off'; // 今の cpus がどの設定のものか
+const cpuCache = new Map<string, Promise<Cpu>>();
+function loadCpu(i: number, file: string) {
+  let p = cpuCache.get(file);
+  if (!p) {
+    p = fetch(import.meta.env.BASE_URL + file)
+      .then((r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json() as Promise<CpuFile>;
+      })
+      .then((f) => ({ ...CPU_RIDERS[i], time: f.time, ghost: unpackGhost(f.ghost), view: new GhostView() }));
+    p.catch(() => cpuCache.delete(file)); // 失敗したら次はもう一度読む
+    cpuCache.set(file, p);
+  }
+  return p;
+}
+/** 設定に合わせてCPUを読み込む（なしなら空にする） */
+async function syncCpus() {
+  const s = settings.cpu;
+  const key = `${course.id}:${s}`;
+  if (s === 'off') {
+    cpus = [];
+    cpusKey = key;
+    return;
+  }
+  if (key === cpusKey) return;
+  const list = await Promise.all(CPU_RIDERS.map((r, i) => loadCpu(i, cpuFile(course.id, cpuLevelOf(s, i), r.bike))));
+  // 同じ走りを使い回すので、見た目の状態だけ新しくする
+  cpus = list.map((c) => ({ ...c, view: new GhostView() }));
+  cpusKey = key;
+}
+/** バイクのあと：CPUと走るか選ぶ → 読み込んでスタート */
+function showCpuChoice() {
+  screen = 'other';
+  screens.cpuChoice({
+    onBack: showBikes,
+    onGo: async () => {
+      const token = ++battleToken;
+      if (settings.cpu !== 'off') screens.notice({ title: 'CPUライダーを読み込み中…', onBack: () => (battleToken++, showCpuChoice()) });
+      try {
+        await syncCpus();
+        if (token === battleToken) startRace();
+      } catch {
+        if (token !== battleToken) return;
+        screens.notice({
+          title: 'CPUライダーを読み込めませんでした',
+          text: '通信できませんでした。CPUなしで走るか、もう一度ためしてください',
+          onRetry: () => showCpuChoice(),
+          onBack: () => {
+            cpus = [];
+            cpusKey = 'off';
+            startRace();
+          },
+        });
+      }
+    },
+  });
+}
+/** CPUとのレースでの自分の順位（1位なら1） */
+function cpuPlace() {
+  const t = race.result?.time;
+  return 1 + cpus.filter((c) => (t !== undefined ? c.time < t : race.time >= c.time || (c.view.visible && c.view.x > curr[0]))).length;
 }
 
 function showSettings() {
@@ -320,6 +396,7 @@ function showResult(msg?: string) {
   return screens.result({
     msg,
     vs: rivals.map(({ r }) => ({ name: r.name, color: r.color, time: r.time })),
+    place: cpus.length && race.result ? `CPUとのレース：${cpuPlace()}位／${cpus.length + 1}人中` : undefined,
     finishImg: bakeWord('FINISH!', 'hype', 50 * Math.min(2, dpr)),
     course: course.name,
     time: r.time,
@@ -588,7 +665,13 @@ function showPause() {
       resume();
       restart();
     },
-    onSettings: () => screens.settings({ onBack: showPause }),
+    onSettings: () =>
+      screens.settings({
+        onBack: () => {
+          syncCpus().catch(() => showToast('CPUライダーを読み込めませんでした'));
+          showPause();
+        },
+      }),
     onTitle: () => {
       paused = false;
       showTitle();
@@ -754,6 +837,9 @@ if (debug)
       get rivals() {
         return rivals;
       },
+      get cpus() {
+        return cpus;
+      },
     },
   });
 
@@ -789,6 +875,11 @@ function handleRaceEvents() {
         lastRecord = { time: r.time, date: new Date().toISOString(), course: course.id, bike: game.bike.id, score: scoreHud.total, crashes: race.crashes };
         lastLocalRank = addRecord(lastRecord);
         finishPose = poseOf(curr);
+        if (cpus.length && !rivals.length) {
+          const p = cpuPlace();
+          tricks.show(`${p}位！`, p === 1 ? 'flip' : 'count', 80 * hudScale(), `${cpus.length + 1}人中`, true, 2.4);
+          if (p === 1) audio.trick(3);
+        }
         if (rivals.length) {
           // 勝負の結果：全員に勝ったら WIN!
           const win = rivals.every(({ r: rv }) => r.time < rv.time);
@@ -1024,6 +1115,11 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
   game.particles.draw(ctx, 0, minX, maxX);
   if (race.best && race.state !== 'countdown' && !demo) ghostView.draw(ctx, race.best.ghost, race.time, paused ? 0 : dt, ppm, race.best.bike);
   else ghostView.visible = false;
+  // CPUライダー：うすく、すり抜ける
+  for (const c of cpus) {
+    if (race.state !== 'countdown' && !demo) c.view.draw(ctx, c.ghost, race.time, paused ? 0 : dt, ppm, c.bike, `${c.color}88`, 0.4);
+    else c.view.visible = false;
+  }
   // 勝負の相手：その人の色で、記録したときのバイクの見た目
   for (const { r, view } of rivals) {
     if (race.state !== 'countdown' && !demo) view.draw(ctx, r.ghost, race.time, paused ? 0 : dt, ppm, r.bike, `${r.color}99`, 0.5);
@@ -1048,6 +1144,16 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
     ctx.fillStyle = 'rgba(225,245,255,0.75)';
     ctx.fillText('BEST', gx, gy);
   }
+  cpus.forEach((c, i) => {
+    if (!c.view.visible) return;
+    const [gx, gy] = toScreen(c.view.x, c.view.y + 2 + i * 0.5); // 3人が重なっても名前は読めるように、高さをずらす
+    ctx.font = `700 ${9 * hudScale()}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = c.color;
+    ctx.globalAlpha = 0.8;
+    ctx.fillText(c.name, gx, gy);
+    ctx.globalAlpha = 1;
+  });
   for (const { r, view } of rivals) {
     if (!view.visible) continue;
     const [gx, gy] = toScreen(view.x, view.y + 2.2);
@@ -1090,6 +1196,18 @@ function drawHud(dt: number) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   let bottom = hudBottom;
+  // CPUとのレースの順位
+  if (cpus.length && race.state === 'racing') {
+    const txt = `${cpuPlace()}位／${cpus.length + 1}人中`;
+    ctx.font = `900 ${15 * s}px sans-serif`;
+    const w = ctx.measureText(txt).width + 22 * s;
+    const y = bottom + 15 * s;
+    ctx.fillStyle = 'rgba(15,22,32,0.6)';
+    roundRect(W / 2 - w / 2, y - 12 * s, w, 24 * s, 8 * s);
+    ctx.fillStyle = '#ffd58a';
+    ctx.fillText(txt, W / 2, y);
+    bottom = y + 14 * s;
+  }
   // 勝負の相手との差（+ は遅れ）
   if (rivals.length && race.state !== 'countdown') {
     for (const { r } of rivals) {
