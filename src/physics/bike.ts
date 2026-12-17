@@ -157,9 +157,12 @@ export class Bike {
     });
   }
 
-  /** 物理ステップの前：入力からモーター・体重移動・底づきを決める */
-  update(input: BikeInput, dt: number, active: boolean) {
-    const targetLean = active ? input.lean : 0;
+  /**
+   * 物理ステップの前：入力からモーター・体重移動・底づきを決める。
+   * hold：その場に固定（カウントダウン中など）。両輪をロックして動かさず、アクセルは空ぶかしの音だけ
+   */
+  update(input: BikeInput, dt: number, active: boolean, hold = false) {
+    const targetLean = active && !hold ? input.lean : 0;
     this.lean += Math.max(-dt * 7, Math.min(dt * 7, targetLean - this.lean));
     this.applyMass();
 
@@ -198,7 +201,14 @@ export class Bike {
     this.liftTorque = 0;
     const rj = this.rearJoint;
     const fj = this.frontJoint;
-    if (active && input.brake && fwdSpeed > 0.8) {
+    if (hold) {
+      // 両輪をモーターで止める（サスペンションは自由に動く）
+      rj.setMotorSpeed(0);
+      rj.setMaxMotorTorque(T.brakeTorque * 2);
+      fj.enableMotor(true);
+      fj.setMotorSpeed(0);
+      fj.setMaxMotorTorque(T.brakeTorque * 2);
+    } else if (active && input.brake && fwdSpeed > 0.8) {
       rj.setMotorSpeed(0);
       rj.setMaxMotorTorque(T.brakeTorque * 0.5);
       fj.enableMotor(true);
@@ -287,7 +297,8 @@ export class Bike {
   reset(x: number, groundY: number, slope: number) {
     const c = Math.cos(slope);
     const s = Math.sin(slope);
-    const h = GEO.wheelR - GEO.rearAxle.y + 0.05;
+    // 地面から 1cm だけ浮かせて置く（高く置くと落ちた反動で跳ねたり、ずれたりする）
+    const h = GEO.wheelR - GEO.rearAxle.y + 0.01;
     const px = x - s * h;
     const py = groundY + c * h;
     const place = (b: Body, lx: number, ly: number, ang: number) => {

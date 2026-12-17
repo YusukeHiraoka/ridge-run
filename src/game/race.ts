@@ -73,13 +73,18 @@ export class Race {
         this.state = 'racing';
         this.events.push({ type: 'go' });
       } else if (Math.ceil(this.countdown) !== before) this.events.push({ type: 'count', n: Math.ceil(this.countdown) });
-      g.step(idle);
+      // カウントダウン中はその場に固定。入力はアクセルの空ぶかしの音にだけ使う（GO の瞬間に固定を外す）
+      g.hold = this.state === 'countdown';
+      g.step(input);
       return;
     }
     if (this.state === 'finished') {
+      // ゴール後はブレーキで止め、止まったら固定する（ブレーキを押し続けるとバックしてしまうため）
+      g.hold = g.bike.speed < 0.8;
       g.step(idle);
       return;
     }
+    g.hold = false;
     g.step(input);
     this.steps++;
     if (this.steps % GHOST_EVERY === 0) this.record();

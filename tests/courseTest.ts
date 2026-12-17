@@ -342,5 +342,60 @@ course.obstacles.forEach((o, i) => {
   });
 }
 
+// ───────── 6. カウントダウン中・再開直後に勝手に動かないか ─────────
+{
+  console.log(`\n## 6. カウントダウン中・再開直後に、何も入力しなければその場から動かないか（前後のずれ 5cm まで）\n`);
+  console.log('サスペンションが沈んで落ち着く縦の動きは許す（沈み込みの量も表に出す）\n');
+  console.log('| 場面 | 前後のずれ（最大） | 沈み込み（最大） | 結果 |');
+  console.log('|---|---|---|---|');
+  const none: BikeInput = { throttle: false, brake: false, lean: 0 };
+  const allKeys: BikeInput = { throttle: true, brake: true, lean: 1 };
+  const LIMIT = 0.05;
+  /** step を n 回進めて、最初の位置からのずれの最大と、最初の数ステップの縦の速さの最大を測る */
+  const drift = (g: Game, stepOnce: () => void, seconds: number) => {
+    const p0 = g.bike.chassis.getPosition().clone();
+    let maxD = 0;
+    let maxDy = 0;
+    for (let i = 0; i < seconds * HZ; i++) {
+      stepOnce();
+      g.events.length = 0;
+      const p = g.bike.chassis.getPosition();
+      maxD = Math.max(maxD, Math.abs(p.x - p0.x));
+      maxDy = Math.max(maxDy, Math.abs(p.y - p0.y));
+    }
+    return { maxD, maxDy };
+  };
+  const row = (name: string, r: { maxD: number; maxDy: number }) => {
+    const ok = r.maxD <= LIMIT;
+    if (!ok) failed++;
+    console.log(`| ${name} | ${(r.maxD * 100).toFixed(1)}cm | ${(r.maxDy * 100).toFixed(1)}cm | ${ok ? 'OK' : '**NG**'} |`);
+  };
+  // スタートのカウントダウン（何も押さない／全部押す）→ GO のあと何も押さずに3秒
+  for (const [name, inp] of [['スタートのカウントダウン（何も押さない）', none], ['スタートのカウントダウン（アクセル・ブレーキ・体重移動を全部押す）', allKeys]] as const) {
+    const race = new Race(new Game(course));
+    const cd = drift(race.game, () => race.step(inp), 2.95);
+    row(name, cd);
+  }
+  {
+    const race = new Race(new Game(course));
+    while (race.state === 'countdown') race.step(none);
+    row('GO のあと何も押さずに3秒', drift(race.game, () => race.step(none), 3));
+  }
+  {
+    // 少し走ってからリスタート → カウントダウン＋GO後3秒
+    const race = new Race(new Game(course));
+    while (race.state === 'countdown') race.step(none);
+    for (let i = 0; i < 4 * HZ; i++) race.step({ throttle: true, brake: false, lean: 0 });
+    race.restart();
+    row('リスタート後のカウントダウン＋GO後3秒', drift(race.game, () => race.step(none), 6));
+  }
+  // 各チェックポイントから再開（クラッシュ後と同じ）して何も押さずに3秒
+  const g = new Game(course);
+  course.obstacles.forEach((o, i) => {
+    g.respawn(o.at);
+    row(`チェックポイント ${i + 1}（${o.name}）から再開して3秒`, drift(g, () => g.step(none), 3));
+  });
+}
+
 console.log(failed ? `\n**NG：${failed}件**` : '\n**すべてOK**');
 process.exit(failed ? 1 : 0);

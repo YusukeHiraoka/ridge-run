@@ -59,6 +59,8 @@ export class Game {
   private bottomCooldown = 0;
   /** このステップで起きたクラッシュの原因（なければ null） */
   private crashRequested: string | null = null;
+  /** その場に固定する（カウントダウン中・ゴール後に止まったあと）。入力でバイクは動かず、アクセルは空ぶかしだけ */
+  hold = false;
   /** ゴール済み（このあとはクラッシュしない） */
   finished = false;
   /** 最後に通過したチェックポイントの番号（-1=スタート） */
@@ -200,7 +202,7 @@ export class Game {
     this.world.setGravity(new Vec2(0, -T.gravity));
     for (const w of this.wheels) w.prevVel.set(w.body.getLinearVelocity());
 
-    bike.update(input, dt, active);
+    bike.update(input, dt, active, this.hold);
     // 2回に分けて進める：着地の一瞬でサスがストロークを突き抜けにくくなる
     let bottom = 0;
     for (let i = 0; i < SUBSTEPS; i++) {
