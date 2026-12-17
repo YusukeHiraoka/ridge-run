@@ -27,6 +27,7 @@ import { MonkeyTarzan } from './render/monkey';
 import { drawForestBackground } from './render/forest';
 import { TrickTexts, bakeWord, rankLevel, type TrickRank } from './render/trickText';
 import { GhostView } from './render/ghost';
+import { Autopilot, DEMO_FLIPS } from './game/autopilot';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d', { alpha: false })!;
@@ -84,8 +85,41 @@ function savedBest(id: string): number | null {
   }
 }
 
-/** タイトルとバイクセレクトでは、タイム・スコアなどの表示を出さない */
-const menuOpen = () => screen === 'title' || screen === 'bikes';
+/** タイトルまわり（デモ走行中）とバイクセレクトでは、タイム・スコアなどの表示を出さない */
+const menuOpen = () => screen === 'title' || screen === 'bikes' || demo !== null;
+
+// ── デモ走行（タイトルの背景）：自動運転で走り続ける。看板・スコア・記録には影響させない ──
+let demo: Autopilot | null = null;
+function startDemo() {
+  demo = new Autopilot(course, { flips: DEMO_FLIPS });
+  game.restart();
+  demo.reset(game);
+  fireworks.clear();
+  animals.reset();
+  monkey.reset();
+  rider.snap();
+  snapshot(prev);
+  snapshot(curr);
+  cam.snap(curr[0], curr[1]);
+}
+
+/** コースを切り替えるときは読み込み直すので、読み込み後に開く画面を覚えておく */
+const AFTER = 'ridgerun.after';
+function switchCourse(i: number, after: 'bikes' | 'start') {
+  selectCourse(COURSES[i]);
+  sessionStorage.setItem(AFTER, after);
+  location.reload();
+}
+/** レースを始める（バイクセレクトのあと・練習） */
+function startRace() {
+  screens.close();
+  screen = null;
+  restart();
+}
+const COURSE_DESC: Record<string, string> = {
+  forest: '森の中を縫って走る。泥・木の根・倒木・小川、動物たち',
+  ridge: '観客の尾根を走る。登り・ジャンプ・丸太・岩、最後は大ジャンプ',
+};
 
 // ── バイクセレクト（スタートを押したあと） ──
 let revBike: BikeId = game.bike.id;
@@ -102,22 +136,31 @@ function showBikes() {
     onPick: (id) => {
       selectBike(id);
       game.setBike(id);
-      screens.close();
-      screen = null;
-      restart();
+      startRace();
     },
     onBack: showTitle,
   });
 }
 
 function showTitle() {
+  if (!demo) startDemo();
   screen = 'title';
   screens.title({
-    course: course.name,
-    best: race.best?.time ?? null,
     player,
-    onStart: showBikes,
+    logo: bakeWord('RIDGE RUN', 'hype', 150 * Math.min(2, dpr)), // 大きく作って、画面に合わせて縮める
+    version: __APP_VERSION__,
+    onRace: showCourses,
     onRanking: () => showRanking(showTitle),
+    onHowto: () => {
+      screen = 'other';
+      screens.howto({
+        touch: input.isTouch,
+        onBack: showTitle,
+        // コース1（尾根の試練）ですぐ走る
+        onPractice: () => (course.id === COURSES[0].id ? startRace() : switchCourse(0, 'start')),
+      });
+    },
+    onCredits: showTitle, // クレジットは次の項目で作る
     onName: () => {
       screen = 'other';
       screens.register({
@@ -129,40 +172,37 @@ function showTitle() {
         onCancel: showTitle,
       });
     },
-    onTransfer: () => {
-      screen = 'other';
-      screens.transfer({ player, onDone: showTitle });
+    onSettings: showSettings,
+  });
+}
+
+function showSettings() {
+  screen = 'other';
+  screens.settings({
+    onReset: () => {
+      resetLocalRecords();
+      race.best = null; // 読み込み済みの自己ベストとゴーストも消す
     },
-    onCourse: () => {
-      screen = 'other';
-      screens.courses({
-        list: COURSES.map((c) => ({
-          id: c.id,
-          name: c.name,
-          desc: c.theme === 'forest' ? '森の中を縫って走る。泥・木の根・倒木・小川、動物たち' : '観客の尾根を走る。登り・ジャンプ・丸太・岩、最後は大ジャンプ',
-          best: c.id === course.id ? race.best?.time ?? null : savedBest(c.id),
-          medals: c.medals,
-          current: c.id === course.id,
-        })),
-        onPick: (i) => {
-          if (COURSES[i].id === course.id) return showTitle();
-          // コースを切り替えたら読み込み直す（コースごとの状態を最初から作り直す）
-          selectCourse(COURSES[i]);
-          location.reload();
-        },
-        onBack: showTitle,
-      });
-    },
-    onSettings: () => {
-      screen = 'other';
-      screens.settings({
-        onReset: () => {
-          resetLocalRecords();
-          race.best = null; // 読み込み済みの自己ベストとゴーストも消す
-        },
-        onBack: showTitle,
-      });
-    },
+    onTransfer: () => screens.transfer({ player, onDone: showSettings }),
+    onBack: showTitle,
+  });
+}
+
+/** レース：コースを選ぶ → バイクセレクト → スタート */
+function showCourses() {
+  screen = 'other';
+  screens.courses({
+    list: COURSES.map((c) => ({
+      id: c.id,
+      name: c.name,
+      desc: COURSE_DESC[c.theme ?? 'ridge'] ?? '',
+      best: c.id === course.id ? race.best?.time ?? null : savedBest(c.id),
+      medals: c.medals,
+      current: c.id === course.id,
+    })),
+    // ほかのコースは読み込み直す（コースごとの状態を最初から作り直す）
+    onPick: (i) => (COURSES[i].id === course.id ? showBikes() : switchCourse(i, 'bikes')),
+    onBack: showTitle,
   });
 }
 
@@ -278,6 +318,7 @@ input.onRestart = () => {
   if (!screen) restart();
 };
 function restart() {
+  demo = null;
   scoreHud.reset();
   slowLeft = 0;
   slowPrevX = game.terrain.course.start;
@@ -387,7 +428,8 @@ function signSlots(hudBottom: number) {
   const gapL = 226 + safe.l,
     gapR = cw - 240 - safe.r;
   if (gapR - gapL >= 260) return { top, bottom: { x: ((gapL + gapR) / 2) * dpr, y: (ch - 12 - safe.b) * dpr }, maxW: Math.min(W * 0.6, (gapR - gapL) * dpr) };
-  return { top, bottom: { x: W / 2, y: (ch - 150 - safe.b) * dpr }, maxW: W * 0.6 };
+  // 幅の狭い縦画面ではブレーキがアクセルの上にあるので、その上に出す
+  return { top, bottom: { x: W / 2, y: (ch - (cw <= 480 ? 245 : 150) - safe.b) * dpr }, maxW: W * 0.6 };
 }
 function popSigns(toScreen: (x: number, y: number) => number[], bikeX: number, ppm: number) {
   if (race.state !== 'racing' || paused || screen) return;
@@ -621,8 +663,9 @@ function frame(now: number) {
     slowTime = 0;
   }
 
+  document.body.classList.toggle('rr-menuopen', screens.open);
   // タイトルなどの画面を開いている間は止める（リザルトの間はバイクが止まるまで動かす）
-  const running = !paused && (screen === null || screen === 'result');
+  const running = !paused && (screen === null || screen === 'result' || demo !== null);
   if (running) {
     // スローモーション：物理は同じ固定ステップのまま、1フレームで進める量を減らす
     acc += dt * timeScale();
@@ -630,19 +673,25 @@ function frame(now: number) {
     const inp = input.read();
     while (acc >= STEP) {
       prev.set(curr);
-      race.step(inp);
+      if (demo) game.step(demo.read(game));
+      else race.step(inp);
       snapshot(curr);
       acc -= STEP;
     }
     handleEvents();
-    handleRaceEvents();
-    if (resultDelay > 0) {
-      resultDelay -= dt;
-      if (resultDelay <= 0) showResult();
+    if (demo) {
+      // ゴールを過ぎたらスタートから走り直す
+      if (curr[0] > course.finish + 15) startDemo();
+    } else {
+      handleRaceEvents();
+      if (resultDelay > 0) {
+        resultDelay -= dt;
+        if (resultDelay <= 0) showResult();
+      }
+      if (split) split.age += dt;
+      updateSigns(game.bike.chassis.getPosition().x);
     }
-    if (split) split.age += dt;
     fireworks.update(dt * timeScale());
-    updateSigns(game.bike.chassis.getPosition().x);
     checkSlowmo(game.bike.chassis.getPosition().x);
   }
   const alpha = running ? acc / STEP : 1;
@@ -764,7 +813,7 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
   const [tx, ty] = toScreen(pose.cx - 0.8, pose.cy + 2.9);
   bikeScreen = toScreen(pose.cx, pose.cy + 1.2);
   if (!menuOpen()) scoreHud.draw(ctx, paused ? 0 : dt, W, H, dpr, safe);
-  tricks.draw(ctx, paused ? 0 : dt, tx, ty, W, H);
+  if (!demo) tricks.draw(ctx, paused ? 0 : dt, tx, ty, W, H);
 }
 
 function drawHud(dt: number) {
@@ -795,17 +844,19 @@ function drawHud(dt: number) {
   }
   const msg = (text: string, y: number, size = 14) => {
     ctx.font = `700 ${size * s}px sans-serif`;
+    const fit = ctx.measureText(text).width + 24 * s;
+    if (fit > W * 0.94) ctx.font = `700 ${(size * s * W * 0.94) / fit}px sans-serif`; // 狭い画面でもはみ出さない
     ctx.fillStyle = 'rgba(15,22,32,0.55)';
     const w = ctx.measureText(text).width + 24 * s;
     roundRect(W / 2 - w / 2, y - 14 * s, w, 28 * s, 8 * s);
     ctx.fillStyle = '#fff';
     ctx.fillText(text, W / 2, y);
   };
-  if (!paused && !audio.ctx) msg('タップかキーを押すと音が出ます', H * 0.22);
-  // タッチ端末の縦画面のときだけ、画面上部に数秒だけ出す
+  // タッチ端末の縦画面のときだけ、画面上部に数秒だけ出す（音の案内とは重ねず、こちらを先に）
   const portrait = input.isTouch && H > W * 1.05;
   if (portrait && !wasPortrait) rotateHint = 4;
   wasPortrait = portrait;
+  if (!paused && !audio.ctx && !(portrait && rotateHint > 0)) msg('タップかキーを押すと音が出ます', H * 0.22);
   if (portrait && rotateHint > 0) {
     rotateHint -= dt;
     ctx.globalAlpha = Math.min(1, rotateHint * 2);
@@ -824,5 +875,13 @@ function roundRect(x: number, y: number, w: number, h: number, r: number) {
   ctx.fill();
 }
 
-showTitle();
+screens.onSound = () => audio.ui();
+// コースを切り替えて読み込み直したあとは、続きの画面から始める
+const after = sessionStorage.getItem(AFTER);
+sessionStorage.removeItem(AFTER);
+if (after === 'start') startRace();
+else if (after === 'bikes') {
+  startDemo();
+  showBikes();
+} else showTitle();
 requestAnimationFrame(frame);

@@ -78,6 +78,37 @@ const css = `
 .rr-menu .rr-btn:hover, .rr-menu .rr-btn:focus-visible { transform: scale(1.05); box-shadow: 0 0 0 2px #ffd58a, 0 0 18px rgba(255,180,60,0.55); outline: none; }
 .rr-slider { display: grid; grid-template-columns: 7em 1fr 3em; gap: 8px; align-items: center; width: min(360px, 90%); margin: 8px auto; text-align: left; font-weight: 700; }
 .rr-slider input { width: 100%; accent-color: #ff8a1f; }
+.rr-ov.rr-titleov { background: radial-gradient(ellipse at 50% 45%, rgba(6,10,18,0.15), rgba(6,10,18,0.62)); }
+.rr-title { display: flex; flex-direction: column; align-items: center; max-height: 100%; overflow-y: auto; padding: 10px 12px; text-align: center; }
+.rr-title .logo canvas { display: block; max-width: min(92vw, 640px); max-height: 24vh; width: auto; height: auto; }
+.rr-title .tag { color: rgba(255,255,255,0.85); font-weight: 700; font-size: 13px; text-shadow: 0 1px 3px #000; margin: -4px 0 4px; }
+.rr-title .rr-menu .rr-btn { background: rgba(28,40,60,0.82); box-shadow: 0 2px 10px rgba(0,0,0,0.35); }
+.rr-title .rr-menu .rr-btn.main { background: #ff8a1f; }
+.rr-who { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 10px; font-weight: 800; text-shadow: 0 1px 3px #000; }
+.rr-who .rr-btn { padding: 5px 12px; font-size: 13px; }
+.rr-ver { position: fixed; right: calc(10px + env(safe-area-inset-right)); bottom: calc(6px + env(safe-area-inset-bottom)); font-size: 11px; color: rgba(255,255,255,0.55); }
+.rr-key { display: inline-block; min-width: 28px; padding: 3px 7px; margin: 0 2px; border-radius: 7px; background: #eef2f7; color: #1b2433; font-weight: 900;
+  box-shadow: 0 3px 0 #8592a6; font-size: 14px; }
+.rr-tb { display: inline-flex; align-items: center; justify-content: center; width: 54px; height: 54px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.6);
+  background: rgba(255,255,255,0.12); font-size: 11px; font-weight: 800; margin: 2px; }
+.rr-tb.s { width: 38px; height: 38px; font-size: 11px; }
+.rr-how { text-align: left; font-size: 14px; line-height: 1.6; max-width: 520px; margin: 0 auto; }
+.rr-how li { margin: 3px 0; }
+.rr-how .row { display: flex; align-items: center; gap: 10px; margin: 5px 0; }
+.rr-how .row > :first-child { flex: none; min-width: 96px; text-align: center; }
+/* 大きな画面ではメニューも大きく */
+@media (min-height: 640px) and (min-width: 900px) { .rr-title .rr-menu .rr-btn { width: 380px; min-height: 56px; font-size: 20px; } .rr-title .tag { font-size: 15px; } }
+/* 高さの低い横画面：ロゴ（と名前）を左、メニューを右に並べる */
+@media (orientation: landscape) and (max-height: 540px) {
+  .rr-title { display: grid; grid-template-columns: auto auto; column-gap: 32px; align-items: center; justify-content: center; width: 100%; }
+  .rr-title .logo { grid-column: 1; grid-row: 1; align-self: end; }
+  .rr-title .tag { grid-column: 1; grid-row: 2; margin-top: 2px; }
+  .rr-title .rr-who { grid-column: 1; grid-row: 3; align-self: start; }
+  .rr-title .rr-menu { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
+  .rr-title .logo canvas { max-width: 48vw; max-height: 34vh; }
+  .rr-title .rr-menu .rr-btn { width: min(280px, 38vw); }
+}
+@media (max-height: 420px) { .rr-title .logo canvas { max-height: 30vh; } .rr-how { font-size: 13px; line-height: 1.45; } }
 @media (max-height: 420px) { .rr-menu { gap: 6px; } .rr-menu .rr-btn { min-height: 40px; font-size: 15px; } }
 @media (max-height: 420px) { .rr-time { font-size: 32px; } .rr-logo { font-size: 42px; } .rr-panel { padding: 10px 14px; } }
 `;
@@ -99,6 +130,8 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 export class Screens {
   private root: HTMLDivElement | null = null;
+  /** ボタンを押したときの音（main で効果音につなぐ） */
+  onSound = () => {};
   /** 画面が開いている間はゲームを止める・キー操作をゲームに渡さない */
   get open() {
     return this.root !== null;
@@ -115,11 +148,13 @@ export class Screens {
     this.root = null;
   }
 
-  private show(html: string) {
+  private show(html: string, kind: 'panel' | 'title' = 'panel') {
     this.close();
     const ov = document.createElement('div');
-    ov.className = 'rr-ov';
-    ov.innerHTML = `<div class="rr-panel">${html}</div>`;
+    ov.className = kind === 'title' ? 'rr-ov rr-titleov' : 'rr-ov';
+    ov.innerHTML = `<div class="${kind === 'title' ? 'rr-title' : 'rr-panel'}">${html}</div>`;
+    // ボタンを押したら決定の音
+    ov.addEventListener('click', (e) => (e.target as HTMLElement).closest('button:not(:disabled)') && this.onSound());
     // 画面の中のキー操作はゲームに渡さない
     ov.addEventListener('keydown', (e) => e.stopPropagation());
     document.body.appendChild(ov);
@@ -183,38 +218,112 @@ export class Screens {
 
   // ───────── タイトル ─────────
   title(o: {
-    course: string;
-    best: number | null;
     player: Player;
-    onStart: () => void;
+    logo: HTMLCanvasElement;
+    version: string;
+    onRace: () => void;
     onRanking: () => void;
-    onName: () => void;
-    onTransfer: () => void;
+    onHowto: () => void;
     onSettings: () => void;
-    onCourse: () => void;
+    onCredits: () => void;
+    onName: () => void;
   }) {
     const p = o.player;
-    const el = this.show(`
-      <p class="rr-logo">RIDGE RUN</p>
-      <div class="rr-sub">オフロードバイク・タイムアタック</div>
-      <div style="margin:10px 0 2px;font-weight:700">コース「${esc(o.course)}」 <button class="rr-btn" data-a="course" style="padding:4px 10px;font-size:12px">コースを選ぶ</button></div>
-      <div class="rr-sub">自己ベスト ${o.best === null ? '--:--.--' : fmtTime(o.best)}</div>
-      <div class="rr-sub" style="margin-top:4px">${p.name ? `プレイヤー名：<span class="rr-dot" style="background:${PLAYER_COLORS[p.color]}"></span>${esc(p.name)}${p.provisional ? '（仮・次に通信できたときに確認）' : ''}` : 'プレイヤー名：未登録'}</div>
-      <div class="rr-btns">
-        <button class="rr-btn main" data-a="start">スタート</button>
+    const el = this.show(
+      `
+      <div class="logo"></div>
+      <div class="tag">オフロードバイク・タイムアタック</div>
+      <div class="rr-menu">
+        <button class="rr-btn main" data-a="race">レース</button>
         <button class="rr-btn" data-a="rank">ランキング</button>
-        <button class="rr-btn" data-a="name">${p.name ? '名前・色を変える' : 'プレイヤー名を登録'}</button>
-        <button class="rr-btn" data-a="transfer">引き継ぎコード</button>
+        <button class="rr-btn" data-a="howto">遊び方・操作方法</button>
         <button class="rr-btn" data-a="settings">設定</button>
+        <button class="rr-btn" data-a="credits">クレジット</button>
       </div>
-      ${'ontouchstart' in window ? '' : '<div class="rr-sub" style="margin-top:8px">キーボード：→ アクセル ／ ← ブレーキ ／ ↑↓ 体重移動 ／ T チェックポイントに戻る ／ R 最初から</div>'}`);
-    this.on(el, '[data-a=start]', o.onStart);
+      <div class="rr-who">${
+        p.name
+          ? `<span><span class="rr-dot" style="background:${PLAYER_COLORS[p.color]}"></span>${esc(p.name)}${p.provisional ? '（仮）' : ''}</span>`
+          : '<span>プレイヤー名：未登録</span>'
+      }<button class="rr-btn" data-a="name">${p.name ? '名前を変更' : '名前を登録'}</button></div>
+      <div class="rr-ver">v${esc(o.version)}</div>`,
+      'title',
+    );
+    o.logo.style.cssText = '';
+    el.querySelector('.logo')!.appendChild(o.logo);
+    this.on(el, '[data-a=race]', o.onRace);
     this.on(el, '[data-a=rank]', o.onRanking);
-    this.on(el, '[data-a=name]', o.onName);
-    this.on(el, '[data-a=transfer]', o.onTransfer);
+    this.on(el, '[data-a=howto]', o.onHowto);
     this.on(el, '[data-a=settings]', o.onSettings);
-    this.on(el, '[data-a=course]', o.onCourse);
-    el.querySelector<HTMLElement>('[data-a=start]')?.focus();
+    this.on(el, '[data-a=credits]', o.onCredits);
+    this.on(el, '[data-a=name]', o.onName);
+    this.menuKeys(el);
+  }
+
+  // ───────── 遊び方・操作方法 ─────────
+  howto(o: { touch: boolean; onPractice: () => void; onBack: () => void; page?: number }) {
+    const k = (t: string) => `<span class="rr-key">${t}</span>`;
+    const tb = (t: string, small = false) => `<span class="rr-tb${small ? ' s' : ''}">${t}</span>`;
+    const row = (a: string, b: string) => `<div class="row"><div>${a}</div><div>${b}</div></div>`;
+    const pages: [string, string][] = [
+      [
+        'ゲームの目的',
+        `<ul>
+          <li><b>タイムアタック</b>：スタートからゴールまで、できるだけ速く走り抜ける</li>
+          <li><b>メダル</b>：タイムに応じて 金・銀・銅。自己ベストはゴースト（半透明のバイク）になって一緒に走る</li>
+          <li><b>スコア</b>：ジャンプ・フリップ・きれいな着地で点が入る。続けて決めるとコンボで倍率アップ</li>
+          <li>転んでもチェックポイントから再開。<b>ランキング</b>に送ってみんなと競える</li>
+        </ul>`,
+      ],
+      [
+        '操作（キーボード）',
+        row(k('→'), 'アクセル') +
+          row(k('←'), 'ブレーキ（止まっているとバック）') +
+          row(`${k('↑')}${k('↓')}`, '体重移動（↑ 前傾 ／ ↓ 後傾）。空中では車体が回る') +
+          row(k('T'), '直前のチェックポイントに戻る') +
+          row(`${k('R')}${k('Esc')}`, 'R 最初から ／ Esc ポーズ'),
+      ],
+      [
+        '操作（スマホ）',
+        `<div class="rr-sub" style="text-align:center">横画面がおすすめ。左手で体重移動、右手でアクセルとブレーキ</div>` +
+          row(`${tb('◀ 後傾')}${tb('前傾 ▶')}`, '左下：体重移動。押しているあいだ効く') +
+          row(`${tb('ブレーキ')}${tb('アクセル')}`, '右下：ブレーキとアクセル') +
+          row(`${tb('⚑ CP', true)}${tb('Ⅱ', true)}${tb('↺', true)}`, '右上：チェックポイントに戻る ／ ポーズ ／ 最初から'),
+      ],
+      [
+        'テクニック',
+        `<ul>
+          <li><b>体重移動</b>：登りは前傾で前輪を押さえる。段差や丸太は後傾＋アクセルで前輪を上げて越える</li>
+          <li><b>ロケットスタート</b>：カウントダウンの「2」でアクセルを押し始め、GO まで押し続ける。早すぎると空転する</li>
+          <li><b>フリップ</b>：高く飛んだら空中で ↓（後傾）を押し続けるとバク転、↑（前傾）で前転。着地の前に止める</li>
+          <li><b>きれいな着地</b>：着地の坂に車体の角度を合わせて前後輪をそろえて着くと、少し加速して点も入る</li>
+        </ul>`,
+      ],
+    ];
+    const i = Math.max(0, Math.min(pages.length - 1, o.page ?? 0));
+    const last = i === pages.length - 1;
+    // 操作のページは、使っている端末のほうを先に見せる
+    const order = o.touch ? [0, 2, 1, 3] : [0, 1, 2, 3];
+    const [h, body] = pages[order[i]];
+    const el = this.show(`
+      <h2>遊び方・操作方法 <span class="rr-sub">${i + 1} / ${pages.length}</span></h2>
+      <div style="font-weight:900;color:#ffd58a;margin-bottom:4px">${h}</div>
+      <div class="rr-how">${body}</div>
+      <div class="rr-btns">
+        <button class="rr-btn" data-a="prev" ${i === 0 ? 'disabled' : ''}>‹ まえ</button>
+        ${last ? '<button class="rr-btn main" data-a="practice">練習してみる</button>' : '<button class="rr-btn main" data-a="next">つぎ ›</button>'}
+        <button class="rr-btn" data-a="back">戻る</button>
+      </div>`);
+    const go = (d: number) => this.howto({ ...o, page: i + d });
+    this.on(el, '[data-a=prev]', () => go(-1));
+    this.on(el, '[data-a=next]', () => go(1));
+    this.on(el, '[data-a=practice]', o.onPractice);
+    this.on(el, '[data-a=back]', o.onBack);
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' && !last) go(1);
+      else if (e.key === 'ArrowLeft' && i > 0) go(-1);
+      else if (e.key === 'Escape') o.onBack();
+    });
+    el.querySelector<HTMLElement>(last ? '[data-a=practice]' : '[data-a=next]')?.focus();
   }
 
   // ───────── バイクセレクト ─────────
@@ -356,7 +465,7 @@ export class Screens {
 
   // ───────── 設定 ─────────
   /** onReset がないとき（ポーズ中）は、記録のリセットを出さない */
-  settings(o: { onReset?: () => void; onBack: () => void; done?: boolean }) {
+  settings(o: { onReset?: () => void; onTransfer?: () => void; onBack: () => void; done?: boolean }) {
     const slider = (key: 'volume' | 'shake', label: string) =>
       `<label class="rr-slider">${label}<input type="range" min="0" max="100" step="5" data-k="${key}" value="${Math.round(settings[key] * 100)}"><span>${Math.round(settings[key] * 100)}%</span></label>`;
     const el = this.show(`
@@ -371,6 +480,7 @@ export class Screens {
       }
       <div class="rr-menu">
         <button class="rr-btn main" data-a="back">もどる</button>
+        ${o.onTransfer ? '<button class="rr-btn" data-a="transfer">引き継ぎコード（機種変更のとき）</button>' : ''}
         ${o.onReset ? '<button class="rr-btn" data-a="reset" style="background:#a8323a">この端末の記録をリセット</button>' : ''}
       </div>`);
     el.querySelectorAll<HTMLInputElement>('input[data-k]').forEach((inp) =>
@@ -382,6 +492,7 @@ export class Screens {
       }),
     );
     this.on(el, '[data-a=back]', o.onBack);
+    if (o.onTransfer) this.on(el, '[data-a=transfer]', o.onTransfer);
     const reset = o.onReset;
     if (reset) this.on(el, '[data-a=reset]', () => this.confirmReset({ ...o, onReset: reset }));
     this.menuKeys(el, o.onBack);

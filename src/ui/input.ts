@@ -47,6 +47,10 @@ export class Input {
         touch-action: none; -webkit-tap-highlight-color: transparent; z-index: 5; }
       .tb.on { background: rgba(255,200,90,0.55); border-color: rgba(255,230,160,0.9); }
       .tb.sm { border-radius: 14px; width: 56px; height: 44px; font-size: 13px; }
+      /* タイトルなどの画面を開いているあいだは隠す */
+      .rr-menuopen .tb { display: none; }
+      /* 幅の狭い縦画面：ブレーキを前傾と重ならないようアクセルの上に置く */
+      @media (max-width: 480px) { .tb.brake { right: calc(36px + env(safe-area-inset-right, 0px)) !important; bottom: calc(146px + env(safe-area-inset-bottom, 0px)) !important; } }
     `;
     document.head.appendChild(css);
     // iPhone のノッチや角の丸みにボタンが隠れないよう、safe-area の分だけ内側に置く
@@ -77,7 +81,7 @@ export class Input {
       for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => set(false));
     };
     hold(mk('アクセル', `right: calc(22px + ${padR}); bottom: calc(22px + ${padB}); width: 112px; height: 112px;`), 'throttle');
-    hold(mk('ブレーキ', `right: calc(148px + ${padR}); bottom: calc(18px + ${padB}); width: 84px; height: 84px; font-size: 13px;`), 'brake');
+    hold(mk('ブレーキ', `right: calc(148px + ${padR}); bottom: calc(18px + ${padB}); width: 84px; height: 84px; font-size: 13px;`, 'brake'), 'brake');
     hold(mk('◀ 後傾', `left: calc(20px + ${pad}); bottom: calc(22px + ${padB}); width: 92px; height: 92px;`), 'back');
     hold(mk('前傾 ▶', `left: calc(126px + ${pad}); bottom: calc(22px + ${padB}); width: 92px; height: 92px;`), 'fwd');
     const tap = (b: HTMLElement, fn: () => void) =>

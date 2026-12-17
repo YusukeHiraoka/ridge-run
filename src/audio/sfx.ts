@@ -236,6 +236,14 @@ export class AudioSystem {
     this.burst(t, 0.15, 'bandpass', 800, 1.5, 0.3);
   }
 
+  /** メニューを決めたときのピコッ */
+  ui() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone(t, 988, 0.06, 0.1, 'triangle');
+    this.tone(t + 0.05, 1480, 0.09, 0.09, 'triangle');
+  }
+
   /** カウントダウンのピッ（go で高い音） */
   beep(go: boolean) {
     if (!this.ctx) return;
