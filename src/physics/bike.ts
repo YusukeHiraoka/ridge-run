@@ -58,6 +58,8 @@ export class Bike {
   private prevVel = new Vec2();
   /** 底づきの強さ（このステップで起きたら >0） */
   bottomOut = 0;
+  /** 駆動でフロントを持ち上げる力（ウィリー・ループアウトのもと） */
+  private liftTorque = 0;
 
   constructor(world: World, x: number, y: number) {
     this.chassis = world.createBody({ type: 'dynamic', position: new Vec2(x, y) });
@@ -193,6 +195,7 @@ export class Bike {
 
     // ── 駆動とブレーキ ──
     const fwdSpeed = this.speed;
+    this.liftTorque = 0;
     const rj = this.rearJoint;
     const fj = this.frontJoint;
     if (active && input.brake && fwdSpeed > 0.8) {
@@ -213,7 +216,9 @@ export class Bike {
         const rn = this.rpm / T.maxRpm;
         const curve = 0.72 + 0.28 * Math.sin(Math.PI * Math.min(1, rn * 1.15));
         rj.setMotorSpeed(-T.maxRpm / GEARS[this.gear]);
-        rj.setMaxMotorTorque(T.driveTorque * this.throttle * curve * (GEARS[this.gear] / GEARS[0]));
+        const torque = T.driveTorque * this.throttle * curve * (GEARS[this.gear] / GEARS[0]);
+        rj.setMaxMotorTorque(torque);
+        this.liftTorque = this.rearContacts > 0 ? torque * T.wheelieGain : 0;
       } else {
         rj.setMotorSpeed(0);
         rj.setMaxMotorTorque(T.engineBrake);
@@ -231,7 +236,7 @@ export class Bike {
   /** 物理のサブステップごと：力は step のたびに消えるので毎回かける */
   substep(h: number) {
     // 体重移動
-    this.chassis.applyTorque(-this.lean * (this.grounded ? T.leanTorqueGround : T.leanTorqueAir));
+    this.chassis.applyTorque(-this.lean * (this.grounded ? T.leanTorqueGround : T.leanTorqueAir) + this.liftTorque);
     // 底づき・伸びきりのストッパー（WheelJoint には制限がないので自前で）
     this.stop(this.frontJoint, this.front, FRONT_AXIS, T.frontTravel, h);
     this.stop(this.rearJoint, this.rear, REAR_AXIS, T.rearTravel, h);
@@ -295,8 +300,15 @@ export class Bike {
     place(this.rear, GEO.rearAxle.x, GEO.rearAxle.y, 0);
     place(this.front, GEO.frontAxle.x, GEO.frontAxle.y, 0);
     this.prevVel.set(0, 0);
+    // 前の走りの状態を残さない（同じ入力なら同じ結果になるように）
     this.rpm = T.idleRpm;
     this.gear = 0;
+    this.throttle = 0;
+    this.shiftCut = 0;
+    this.limiterTimer = 0;
+    this.limiterCut = false;
+    this.liftTorque = 0;
+    this.bottomOut = 0;
     this.squat = 0;
     this.squatVel = 0;
     this.lean = 0;

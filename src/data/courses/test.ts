@@ -1,5 +1,6 @@
-// テストコース：コブ、ジャンプ台、泥、水たまり、段差落ちを一通り体験できる。
-// 形はあとで JSON に書き出せるよう、点列・路面区間・水面の3つだけで表す。
+// テストコース「尾根の試練」：9つの障害物を、前半はやさしく後半ほど難しく並べる。
+// アクセル押しっぱなしでは抜けられず、体重移動・アクセルの加減・ブレーキを使い分ける。
+// 形はあとで JSON に書き出せるよう、点列・路面区間・水面などのデータだけで表す。
 
 export type Surface = 'hard' | 'mud' | 'water';
 
@@ -14,6 +15,17 @@ export interface CourseData {
   gates: Gate[];
   /** 旗を振るコース員の位置 */
   marshals: number[];
+  /** 障害物。at はその手前のチェックポイント（クラッシュしたらここから再開） */
+  obstacles: Obstacle[];
+}
+
+export interface Obstacle {
+  id: string;
+  name: string;
+  at: number; // チェックポイントの位置（平らな助走路の上）
+  marks: number[]; // 障害物の要所（段差の位置など）。テストの操作パターンが使う
+  sign?: string; // 手前の看板に出す一言（その技が初めて出てくる障害物だけ）
+  tip: string; // 攻略法
 }
 
 export interface Gate {
@@ -46,87 +58,146 @@ function build(): CourseData {
     seg(n * wl, (t) => h * 0.5 * (1 - Math.cos(t * n * Math.PI * 2)), 0.25);
   // 凹型のジャンプ台（先に行くほど急）。最後の角度が飛び出しの角度になる
   const kicker = (len: number, h: number) => seg(len, (t) => h * t * t, 0.25);
+  // まっすぐなジャンプ台（入りだけ丸める）。後輪が跳ね上げられにくく、飛び出した角度のまま飛ぶ
+  const ramp = (len: number, h: number) => seg(len, (t) => (h * (t < 0.3 ? (t * t) / 0.6 : t - 0.15)) / 0.85, 0.25);
+  // ほぼ垂直の段差（+で登り、-で落ち）
+  const wall = (dy: number, run = 0.25) => seg(run, (t) => dy * t, run);
+  // 丸太・岩：急に立ち上がって丸く盛り上がる段差
+  const log = (h: number, w: number) => seg(w, (t) => h * Math.sqrt(Math.max(0, Math.sin(Math.PI * t))), 0.05);
+
+  const obstacles: Obstacle[] = [];
+  const gates: Gate[] = [];
+  const marshals: number[] = [];
+  const surfaces: CourseData['surfaces'] = [];
+  const water: CourseData['water'] = [];
+  /** ここにチェックポイントを置き、run m の平らな助走路を作る */
+  const obstacle = (o: Omit<Obstacle, 'at' | 'marks'>, run: number) => {
+    const ob: Obstacle = { ...o, at: x + 2, marks: [] };
+    obstacles.push(ob);
+    flat(run);
+    return ob;
+  };
 
   // スタート左の壁
   pts.push([-41, 12], [-40.5, 0]);
   flat(50); // x=10
-  ease(15, 1.4);
-  ease(15, -1.4); // なだらかな丘 x=40
+  ease(14, 1.2);
+  ease(14, -1.2); // 慣らしの丘
   flat(10);
-  bumps(8, 5, 0.3); // コブ（サスの動きを感じる用）
-  flat(16);
-  const jump1 = x;
-  kicker(9, 1.8); // ジャンプ台
-  seg(1.2, (t) => -1.8 * t, 0.3); // リップ裏
-  flat(6); // 穴
-  ease(2, 2.2); // 着地斜面の上
-  ease(26, -2.2); // 長い着地斜面（全開でも下りに降りられる）
-  flat(18);
-  // 泥の区間 x=156〜206
-  const mudFrom = x;
-  seg(50, (t) => 0.5 * Math.sin(t * Math.PI * 4) * Math.sin(t * Math.PI), 0.5);
-  const mudTo = x;
+
+  // ① 急な登り坂：全開だとフロントが上がりすぎてループアウト
+  const climb = obstacle({ id: 'climb', name: '急な登り坂', sign: '登りは前傾（↑）', tip: 'アクセルを開けたまま前傾（↑）を押し続ける。前輪が浮いてきたらアクセルを少し戻す。頂上を越えるときも前傾のまま' }, 10);
+  climb.marks.push(x);
+  seg(13, (t) => 8 * smooth(t), 0.3);
+  // ② ドロップオフ：登った先の台から飛び降りる
+  const drop = obstacle({ id: 'drop', name: 'ドロップオフ', sign: '飛び降りは後傾（↓）', tip: '台の端の1〜2m手前から後傾（↓）を押したまま落ちる。ゆっくり転がり落ちると前に回るので、時速25〜35kmで' }, 9);
+  drop.marks.push(x);
+  marshals.push(x - 0.8);
+  wall(-2.2, 0.4);
+  seg(12, (t) => -5.4 * t, 0.5); // 急な下り（約24°）に着地する
+  seg(10, (t) => -2.2 * (2 * t - t * t), 0.5); // なめらかに平らへ
+  flat(10);
+
+  // ③ ウープス：細かいコブの連続
+  const whoops = obstacle({ id: 'whoops', name: 'ウープス', sign: 'コブはアクセルを緩めて', tip: 'アクセルを開け閉めして時速15〜35kmに抑える。全開だと跳ねて前から落ちる' }, 16);
+  whoops.marks.push(x);
+  bumps(9, 2.8, 0.55);
+  whoops.marks.push(x);
   flat(12);
-  // 水たまり
+  // 水たまり（障害物ではなく、ひと息つく水しぶきの区間）
   const w1 = x;
   ease(3, -0.7);
-  flat(10);
+  flat(8);
   ease(3, 0.7);
-  const w1to = x;
-  flat(18);
-  const jump2 = x;
-  // テーブルトップ：飛び越せれば下り斜面に、届かなければ平らな上に落ちる
-  kicker(10, 3.6);
-  flat(20);
-  ease(14, -3.6);
-  flat(18);
-  // 段差落ち（平らな地面への大きな着地）
-  ease(4, 0.6);
-  flat(6);
-  seg(2.5, (t) => -5.6 * smooth(t), 0.5);
-  flat(30);
-  // リズムセクション（大きめのコブ3つ）
-  bumps(3, 12, 1.2);
+  water.push({ from: w1, to: x, level: 0 });
+  surfaces.push({ from: w1 + 1, to: x - 1, type: 'water' });
+  flat(10);
+
+  // ④ 着地が下り坂のジャンプ
+  const downJump = obstacle({ id: 'downjump', name: '下り着地のジャンプ', sign: '空中で坂に合わせる', tip: '時速40kmくらいで踏み切り、空中で前傾（↑）して車体を下り坂に合わせる。速すぎると坂の下の平地に叩きつけられる' }, 22);
+  gates.push({ x: x - 2, kind: 'jump', title: 'KORU ENERGY', sub: 'DOWNHILL AIR' });
+  ramp(5, 1.8);
+  downJump.marks.push(x);
+  ease(20, -9);
+  flat(14);
+
+  // ⑤ 丸太と岩
+  const logs = obstacle({ id: 'logs', name: '丸太と岩', sign: '後傾＋アクセルで前輪を上げる', tip: '時速15kmくらいでゆっくり近づき、丸太の1mほど手前で後傾＋アクセルで前輪を上げる。前輪が乗ったら前傾' }, 10);
+  logs.marks.push(x);
+  log(0.5, 0.5);
+  flat(7);
+  logs.marks.push(x);
+  log(0.6, 0.9);
+  flat(7);
+  logs.marks.push(x);
+  log(0.5, 0.5);
   flat(12);
-  // 深い水たまり（勢いよく突っ込む）
-  const w2 = x;
-  ease(4, -1.1);
+
+  // ⑥ 泥の登り坂：開けすぎると空転して登れない
+  const mud = obstacle({ id: 'mudclimb', name: '泥の登り坂', sign: '泥の登りは開けすぎない', tip: '泥の手前で時速35〜40kmまで勢いをつけ、坂ではアクセルを開け閉め（ポンポン）して空転させない' }, 14);
+  mud.marks.push(x);
+  const mudFrom = x - 4;
+  ease(20, 7);
+  flat(6);
+  surfaces.push({ from: mudFrom, to: x, type: 'mud' });
+  ease(14, -7);
+  flat(10);
+
+  // ⑦ ステップアップ：高い段差を登る
+  const step = obstacle({ id: 'stepup', name: 'ステップアップ', sign: '段差は手前で後傾→前傾', tip: '時速15〜20kmで近づき、段差の1.5mほど手前で後傾＋アクセルで前輪を上げる。前輪が乗ったらすぐ前傾' }, 12);
+  step.marks.push(x);
+  marshals.push(x - 4);
+  wall(0.7, 0.5);
+  flat(9);
+  step.marks.push(x);
+  wall(0.7, 0.5);
+  flat(10);
+  ease(12, -1.4);
+  flat(10);
+
+  // ⑧ キッカー：急角度の小さな踏み切り。前に回りやすい
+  const kick = obstacle({ id: 'kicker', name: 'キッカー', sign: 'キッカーは後傾で抑える', tip: '時速40kmくらいで、踏み切りの手前から後傾（↓）。空中で前に回りすぎたらさらに後傾' }, 20);
+  gates.push({ x: x - 2, kind: 'jump', title: 'MOGURA TIRES', sub: 'KICKER' });
+  kicker(2.6, 1.15);
+  kick.marks.push(x);
+  wall(-1.15, 0.3);
+  flat(22);
+
+  // ⑨ ダブル → トリプル：下り坂で勢いがつくので、ブレーキで速さを合わせる
+  const triple = obstacle({ id: 'triple', name: 'ダブル＆トリプル', sign: '速さを合わせて飛ぶ（ブレーキも）', tip: '下り坂でブレーキをかけて時速40〜65km（目安50km）に抑えてから飛ぶ。空中では着地の斜面に車体を合わせる' }, 4);
+  marshals.push(x + 6);
+  ease(36, -9);
+  flat(6);
+  gates.push({ x: x - 2, kind: 'jump', title: 'SORANE OIL', sub: 'DOUBLE · TRIPLE' });
+  const hump = () => {
+    kicker(6.5, 2.2);
+    triple.marks.push(x);
+    ease(7, -2.2);
+  };
+  hump();
+  hump(); // ダブル
   flat(14);
-  ease(4, 1.1);
-  const w2to = x;
-  flat(14);
-  // 最後のジャンプ（下りへ）
-  const jump3 = x;
-  kicker(8, 2.6);
-  seg(1.2, (t) => -1.0 * t, 0.3);
-  ease(16, -1.6);
+  hump();
+  hump();
+  hump(); // トリプル
   flat(30);
   const finish = x;
   flat(25);
   pts.push([x + 0.5, y + 14]); // 右端の壁
 
+  // 水面の高さ（区間の左端の地面より少し下）
+  for (const w of water) w.level = pointY(pts, w.from) - 0.15;
+
   return {
-    name: 'テストコース',
+    name: '尾根の試練',
     points: pts,
-    surfaces: [
-      { from: mudFrom, to: mudTo, type: 'mud' },
-      { from: w1 + 1, to: w1to - 1, type: 'water' },
-      { from: w2 + 1, to: w2to - 1, type: 'water' },
-    ],
-    water: [
-      { from: w1, to: w1to, level: pointY(pts, w1) - 0.15 },
-      { from: w2, to: w2to, level: pointY(pts, w2) - 0.2 },
-    ],
+    surfaces,
+    water,
     start: 0,
     finish,
-    gates: [
-      { x: 4, kind: 'start', title: 'RIDGE CUP 2026', sub: 'ROUND 1 · START' },
-      { x: jump1 - 1.5, kind: 'jump', title: 'KORU ENERGY', sub: 'BIG AIR ZONE' },
-      { x: jump2 - 1.5, kind: 'jump', title: 'MOGURA TIRES', sub: 'TABLE TOP' },
-      { x: jump3 - 1.5, kind: 'jump', title: 'SORANE OIL', sub: 'FINAL JUMP' },
-      { x: finish, kind: 'finish', title: 'FINISH', sub: 'RIDGE CUP 2026' },
-    ],
-    marshals: [jump1 - 5, mudFrom + 4, jump2 - 6, w2 - 4, jump3 - 5],
+    gates: [{ x: 4, kind: 'start', title: 'RIDGE CUP 2026', sub: 'ROUND 1 · START' }, ...gates, { x: finish, kind: 'finish', title: 'FINISH', sub: 'RIDGE CUP 2026' }],
+    marshals,
+    obstacles,
   };
 }
 

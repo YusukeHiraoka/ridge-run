@@ -68,7 +68,22 @@ cam.snap(curr[0], curr[1]);
 
 // 画面に出す一言（ナイス着地など）
 let toast = { text: '', time: 0 };
-const showToast = (text: string) => (toast = { text, time: 1.2 });
+const showToast = (text: string, time = 1.2) => (toast = { text, time });
+
+// 看板（操作のヒント）は一度通り過ぎたら二度と出さない
+const SIGNS_KEY = 'ridgerun.signsSeen';
+const signsSeen = new Set<string>(JSON.parse(localStorage.getItem(SIGNS_KEY) ?? '[]'));
+function updateSigns(x: number) {
+  for (const o of game.terrain.course.obstacles)
+    if (o.sign && !signsSeen.has(o.id) && x > o.at + 8) {
+      signsSeen.add(o.id);
+      localStorage.setItem(SIGNS_KEY, JSON.stringify([...signsSeen]));
+    }
+}
+debug?.addButton('看板を戻す', () => {
+  signsSeen.clear();
+  localStorage.removeItem(SIGNS_KEY);
+});
 
 // ── 花火 ──
 /** n 発を、バイクが約1.5秒後にいる位置のあたりの空に打ち上げる */
@@ -112,6 +127,9 @@ function handleEvents() {
         showToast('ナイス着地！');
         lavish();
         break;
+      case 'checkpoint':
+        if (toast.time <= 0) showToast('チェックポイント', 0.8);
+        break;
       case 'gate': {
         const g = game.terrain.course.gates[e.index];
         if (g.kind === 'jump') {
@@ -128,7 +146,7 @@ function handleEvents() {
       case 'crash':
         cam.addTrauma(0.8);
         audio.crash();
-        showToast('クラッシュ！');
+        showToast(`クラッシュ：${e.reason}`, 2);
         break;
     }
   }
@@ -167,6 +185,7 @@ function frame(now: number) {
     }
     handleEvents();
     fireworks.update(dt);
+    updateSigns(game.bike.chassis.getPosition().x);
   }
   const alpha = paused ? 1 : acc / STEP;
   const L = (i: number) => prev[i] + (curr[i] - prev[i]) * alpha;
@@ -224,7 +243,7 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
   decor.drawBack(ctx, minX, maxX, bottom, t, pose.cx);
   drawWater(ctx, game.terrain, minX, maxX, t, false);
   drawTerrain(ctx, game.terrain, minX, maxX, bottom, cam.viewY + halfH);
-  decor.drawTrackside(ctx, minX, maxX, t, pose.cx);
+  decor.drawTrackside(ctx, minX, maxX, t, pose.cx, signsSeen);
   game.particles.draw(ctx, 0, minX, maxX);
   drawBike(ctx, pose, joints, game.dirt);
   drawWater(ctx, game.terrain, minX, maxX, t, true);
@@ -256,6 +275,8 @@ function drawHud(dt: number) {
     toast.time -= dt;
     ctx.globalAlpha = Math.min(1, toast.time * 3);
     ctx.font = `800 ${26 * s}px sans-serif`;
+    const tw = ctx.measureText(toast.text).width;
+    if (tw > W * 0.9) ctx.font = `800 ${(26 * s * W * 0.9) / tw}px sans-serif`; // 長い文は画面に収める
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.fillText(toast.text, W / 2 + 2 * s, H * 0.3 + 2 * s);
     ctx.fillStyle = '#fff';

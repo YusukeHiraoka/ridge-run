@@ -129,8 +129,13 @@ export class CourseDecor {
   }
 
   /** コースの奥側：テープ、マーカー旗、ゲート、コース員（地形の後・バイクの前に描く） */
-  drawTrackside(ctx: CanvasRenderingContext2D, minX: number, maxX: number, time: number, bikeX: number) {
+  drawTrackside(ctx: CanvasRenderingContext2D, minX: number, maxX: number, time: number, bikeX: number, signsSeen: Set<string>) {
     ctx.lineCap = 'round';
+    for (const o of this.terrain.course.obstacles) {
+      if (o.at < minX - 4 || o.at > maxX + 4) continue;
+      drawCheckpoint(ctx, o.at, this.terrain.heightAt(o.at) + 0.3, time);
+      if (o.sign && !signsSeen.has(o.id)) drawSign(ctx, o.at + 3.5, this.terrain.heightAt(o.at + 3.5) + 0.3, o.sign);
+    }
     this.drawTape(ctx, minX, maxX, 0.3, 0.75, time, 0.05);
     for (const m of this.markers) {
       if (m.x < minX || m.x > maxX || m.r > T.flagAmount) continue;
@@ -236,6 +241,40 @@ export class CourseDecor {
     ctx.fillRect(g.x - 1.6, top - 1.4, 3.2, 0.36);
     label(ctx, g.sub, g.x, top - 1.22, 0.22, '#1f2c45', 3);
   }
+}
+
+/** チェックポイントの小さな市松模様の旗 */
+function drawCheckpoint(ctx: CanvasRenderingContext2D, x: number, y: number, time: number) {
+  ctx.strokeStyle = '#4b4f57';
+  ctx.lineWidth = 0.05;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x, y + 1.6);
+  ctx.stroke();
+  const sway = Math.sin(time * 3 + x) * 0.04;
+  for (let i = 0; i < 3; i++)
+    for (let j = 0; j < 2; j++) {
+      ctx.fillStyle = (i + j) % 2 ? '#1b1b1f' : '#ffffff';
+      ctx.fillRect(x + i * 0.18, y + 1.58 - (j + 1) * 0.18 + sway * i, 0.18, 0.18);
+    }
+}
+
+/** 操作のヒントの看板（黄色い板に黒い文字） */
+function drawSign(ctx: CanvasRenderingContext2D, x: number, y: number, text: string) {
+  const w = Math.max(2.4, text.length * 0.34 + 0.5);
+  ctx.strokeStyle = '#6b5a44';
+  ctx.lineWidth = 0.08;
+  ctx.beginPath();
+  ctx.moveTo(x - w * 0.35, y);
+  ctx.lineTo(x - w * 0.35, y + 1.5);
+  ctx.moveTo(x + w * 0.35, y);
+  ctx.lineTo(x + w * 0.35, y + 1.5);
+  ctx.stroke();
+  ctx.fillStyle = '#1b1b1f';
+  ctx.fillRect(x - w / 2 - 0.06, y + 1.24, w + 0.12, 0.82);
+  ctx.fillStyle = '#ffd23f';
+  ctx.fillRect(x - w / 2, y + 1.3, w, 0.7);
+  label(ctx, text, x, y + 1.65, 0.34, '#1b1b1f', w - 0.2);
 }
 
 /** ワールド座標（y上向き）に文字を描く */

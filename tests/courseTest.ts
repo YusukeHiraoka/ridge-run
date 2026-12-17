@@ -1,0 +1,242 @@
+// コースの難易度テスト（物理だけのシミュレーション。画面・音は使わない）
+//  1. アクセル押しっぱなしだけではゴールできない（どこでクラッシュしたかを記録）
+//  2. 障害物ごとに「正しい操作」の入力パターンでクリアできる（クリア不可能な障害物がない）
+//     さらに、その障害物のコツ（前傾・後傾・アクセルの加減・ブレーキ）を使わないと失敗することも確かめる
+//  3. 正しい操作でスタートからゴールまでノークラッシュで走りきれる
+// 操作はプレイヤーと同じデジタル入力（アクセル・ブレーキ・前傾/後傾 を押す/離す）だけを使う。
+//
+// 実行: npm run test:course
+// 調整用: ONLY=<障害物id> で1つだけ走らせる。NAIVE=1 で押しっぱなし、TECH='{"speed":8}' でコツの値を上書き、TRACE=1 で経過を表示
+
+import { Game, STEP } from '../src/game/game';
+import { testCourse, type Obstacle } from '../src/data/courses/test';
+import type { BikeInput } from '../src/physics/bike';
+import { T } from '../src/config/tuning';
+
+const course = testCourse;
+const HZ = 1 / STEP;
+
+// ───────── 状態の読み取り ─────────
+
+function state(g: Game) {
+  const b = g.bike;
+  const p = b.chassis.getPosition();
+  const v = b.chassis.getLinearVelocity();
+  return {
+    x: p.x,
+    y: p.y,
+    vx: v.x,
+    vy: v.y,
+    v: b.speed,
+    a: b.chassis.getAngle(),
+    w: b.chassis.getAngularVelocity(),
+    pitch: g.pitch(),
+    rearG: b.rearContacts > 0,
+    frontG: b.frontContacts > 0,
+    frontX: b.front.getPosition().x,
+    rearX: b.rear.getPosition().x,
+  };
+}
+type S = ReturnType<typeof state>;
+
+/** 放物線で飛んだときに着地する地点の斜面の角度 */
+function landingSlope(g: Game, s: S) {
+  const t = g.terrain;
+  for (let k = 0.02; k < 3; k += 0.02) {
+    const X = s.x + s.vx * k;
+    const Y = s.y + s.vy * k - 0.5 * T.gravity * k * k;
+    if (Y - 0.75 < t.heightAt(X)) return t.slopeAt(X);
+  }
+  return t.slopeAt(s.x);
+}
+
+// ───────── 上手なライダー（障害物ごとのコツをパラメータで持つ） ─────────
+
+interface Technique {
+  speed: number; // 目標の速さ (m/s)。超えたらブレーキ
+  airBias?: number; // 空中で狙う角度のずれ（+で少し前上がり＝後輪から着地）
+  maxPitch?: number; // 地上でこれ以上前上がりなら前傾してアクセルを緩める
+  minPitch?: number; // 地上でこれ以上前下がりなら後傾
+  wheelie?: { pre: number } | null; // marks の手前 pre m で後傾＋アクセルして前輪を上げる
+  edgeBack?: number; // marks の手前 m から後傾（飛び降り・踏み切りで前に回るのを抑える）
+  gentle?: boolean; // 空転しないようにアクセルを細かく開け閉め（泥）
+  forbid?: ('back' | 'forward' | 'brake' | 'ease')[]; // その技を使わない（技が必要かどうかの確認用）
+}
+
+const TECH: Record<string, Technique> = {
+  start: { speed: 12 },
+  climb: { speed: 11, maxPitch: 0.12 },
+  drop: { speed: 8, edgeBack: 1.5, airBias: 0.08 },
+  whoops: { speed: 7.5, maxPitch: 0.15, minPitch: 0.15 },
+  downjump: { speed: 12 },
+  logs: { speed: 4, wheelie: { pre: 1.3 } },
+  mudclimb: { speed: 11, gentle: true, maxPitch: 0.15 },
+  stepup: { speed: 5, wheelie: { pre: 1.5 } },
+  kicker: { speed: 11, edgeBack: 0.8, airBias: 0.05 },
+  triple: { speed: 15 },
+};
+
+/** その障害物のコツを1つ抜いた操作（抜くと失敗するなら、そのコツは必要） */
+const WITHOUT: Record<string, [string, Partial<Technique>]> = {
+  climb: ['前傾もアクセルを緩めるのもしない', { forbid: ['forward', 'ease'], speed: 99 }],
+  drop: ['後傾しない', { forbid: ['back'] }],
+  whoops: ['速さを抑えない（全開）', { speed: 99 }],
+  downjump: ['空中で前傾しない', { forbid: ['forward'] }],
+  logs: ['前輪を上げない', { wheelie: null }],
+  mudclimb: ['アクセルを加減しない', { gentle: false }],
+  stepup: ['前輪を上げない', { wheelie: null }],
+  kicker: ['後傾しない', { forbid: ['back'] }],
+  triple: ['ブレーキを使わない（全開）', { speed: 99, forbid: ['brake'] }],
+};
+
+function skilled(g: Game, tech: Technique, marks: number[]): BikeInput {
+  const s = state(g);
+  const grounded = s.rearG || s.frontG;
+  let throttle = s.v < tech.speed;
+  let brake = grounded && s.v > tech.speed + 1.5;
+  let lean = 0;
+  if (!grounded) {
+    // 空中：着地する斜面に車体の角度を合わせる（回転の勢いも見越す）
+    const target = landingSlope(g, s) + (tech.airBias ?? 0.03);
+    const e = target - (s.a + s.w * 0.12);
+    lean = e < -0.04 ? 1 : e > 0.04 ? -1 : 0;
+    throttle = false;
+  } else {
+    // フロントが上がりすぎたら、前傾してアクセルを緩める
+    if (s.pitch > (tech.maxPitch ?? 0.35)) {
+      lean = 1;
+      throttle = false;
+    } else if (s.pitch < -(tech.minPitch ?? 0.3)) lean = -1;
+    if (tech.gentle) throttle = throttle && g.slip < 1.2;
+  }
+  for (const m of marks) {
+    if (tech.edgeBack !== undefined && s.frontX > m - tech.edgeBack && s.rearX < m + 0.3) {
+      lean = -1;
+      throttle = false;
+    }
+    if (tech.wheelie && s.frontX > m - tech.wheelie.pre && s.rearX < m + 0.2) {
+      // 前輪が段差を越えるまでは後傾＋アクセル、越えたら前傾して後輪を引き上げる
+      if (s.frontX < m + 0.3) {
+        lean = s.pitch > 0.45 ? 0 : -1;
+        throttle = s.pitch < 0.35;
+      } else lean = 1;
+    }
+  }
+  const no = (k: 'back' | 'forward' | 'brake' | 'ease') => tech.forbid?.includes(k);
+  if (no('back') && lean < 0) lean = 0;
+  if (no('forward') && lean > 0) lean = 0;
+  if (no('brake')) brake = false;
+  if (no('ease')) throttle = !brake; // アクセルを緩めない
+  return { throttle, brake: brake && !throttle, lean };
+}
+
+const fullThrottle = (): BikeInput => ({ throttle: true, brake: false, lean: 0 });
+
+/** 今いる区間のコツで走る。人が先を見て準備するように、次の障害物の12m手前から切り替える */
+function skilledAuto(g: Game) {
+  const x = g.bike.chassis.getPosition().x;
+  let o: Obstacle | null = null;
+  for (const ob of course.obstacles) if (ob.at <= x + 12) o = ob;
+  return skilled(g, TECH[o ? o.id : 'start'], o ? o.marks : []);
+}
+
+// ───────── 走らせる ─────────
+
+interface Result {
+  ok: boolean;
+  x: number;
+  time: number;
+  reason?: string;
+  section?: string;
+}
+
+const sectionName = (g: Game) => (g.checkpoint >= 0 ? course.obstacles[g.checkpoint].name : 'スタート直後');
+
+/** from から until まで走らせる。最初のクラッシュで止める */
+function run(_: Game, from: number, until: number, control: (g: Game) => BikeInput, maxTime = 40): Result {
+  const g = new Game(course); // 毎回まっさらな世界で走らせる（前の走りの影響を残さない）
+  if (from !== course.start) {
+    g.respawn(from);
+    g.checkpoint = course.obstacles.findIndex((o) => o.at === from);
+  }
+  for (let i = 0; i < maxTime * HZ; i++) {
+    const inp = control(g);
+    g.step(inp);
+    if (process.env.TRACE && i % 6 === 0) {
+      const s = state(g);
+      console.log(`${(i / HZ).toFixed(2)} x=${s.x.toFixed(1)} v=${s.v.toFixed(1)} 傾き=${(s.pitch * 57.3).toFixed(0)}° ${s.rearG ? '後' : '-'}${s.frontG ? '前' : '-'} ${JSON.stringify(inp)}`);
+    }
+    for (const e of g.events)
+      if (e.type === 'crash') return { ok: false, x: g.bike.chassis.getPosition().x, time: i / HZ, reason: e.reason, section: sectionName(g) };
+    g.events.length = 0;
+    if (g.bike.chassis.getPosition().x >= until) return { ok: true, x: until, time: i / HZ };
+  }
+  return { ok: false, x: g.bike.chassis.getPosition().x, time: maxTime, reason: '進めない（時間切れ）', section: sectionName(g) };
+}
+
+const goalOf = (i: number) => (i + 1 < course.obstacles.length ? course.obstacles[i + 1].at : course.finish);
+const fmt = (r: Result) => (r.ok ? `クリア (${r.time.toFixed(1)}秒)` : `✗ ${r.reason}`);
+
+// ───────── テスト ─────────
+
+const game = new Game(course);
+
+if (process.env.ONLY) {
+  const i = course.obstacles.findIndex((q) => q.id === process.env.ONLY);
+  const o = course.obstacles[i];
+  const tech = { ...TECH[o.id], ...JSON.parse(process.env.TECH ?? '{}') };
+  console.log(fmt(run(game, o.at, goalOf(i), process.env.NAIVE ? fullThrottle : (g) => skilled(g, tech, o.marks))));
+  process.exit(0);
+}
+
+let failed = 0;
+console.log(`# コース「${course.name}」の難易度テスト\n`);
+
+// 1. アクセル押しっぱなしで通し（クラッシュしたらチェックポイントから再開し続ける）
+{
+  game.restart();
+  game.events.length = 0;
+  const crashes: { section: number; text: string }[] = [];
+  let finished = false;
+  for (let i = 0; i < 300 * HZ && !finished; i++) {
+    game.step(fullThrottle());
+    for (const e of game.events)
+      if (e.type === 'crash')
+        crashes.push({ section: game.checkpoint, text: `${sectionName(game)}で「${e.reason}」（${(i / HZ).toFixed(1)}秒, x=${game.bike.chassis.getPosition().x.toFixed(0)}m）` });
+    game.events.length = 0;
+    finished = game.bike.chassis.getPosition().x >= course.finish;
+  }
+  const reached = Math.max(-1, ...crashes.map((c) => c.section));
+  console.log('## 1. アクセル押しっぱなしだけで走る（300秒、クラッシュしたらチェックポイントから再開）\n');
+  console.log(finished ? '- **ゴールできてしまった（NG）**' : `- ゴールできない（OK）。300秒で${crashes.length}回クラッシュ`);
+  console.log(`- 最初のクラッシュ：${crashes[0]?.text ?? 'なし'}`);
+  console.log(`- たどり着けた一番先：${reached >= 0 ? course.obstacles[reached].name : 'スタート直後'}（そこから先へ進めない：${crashes.at(-1)?.text ?? ''}）`);
+  if (finished || reached > 5) {
+    console.log('- **序盤〜中盤（6つ目まで）で止まっていない（NG）**');
+    failed++;
+  }
+  console.log('');
+}
+
+// 2. 障害物ごと
+console.log('## 2. 障害物ごとの結果（チェックポイントで止まった状態からスタート）\n');
+console.log('| # | 障害物 | アクセル押しっぱなし | 正しい操作 | コツを1つ抜くと |');
+console.log('|---|---|---|---|---|');
+course.obstacles.forEach((o, i) => {
+  const naive = run(game, o.at, goalOf(i), fullThrottle);
+  const good = run(game, o.at, goalOf(i), (g) => skilled(g, TECH[o.id], o.marks));
+  const [what, change] = WITHOUT[o.id];
+  const without = run(game, o.at, goalOf(i), (g) => skilled(g, { ...TECH[o.id], ...change }, o.marks));
+  console.log(`| ${i + 1} | ${o.name} | ${fmt(naive)} | ${fmt(good)} | ${what} → ${fmt(without)} |`);
+  if (!good.ok) failed++;
+});
+
+// 3. 正しい操作で通し
+{
+  const r = run(game, course.start, course.finish, skilledAuto, 300);
+  console.log(`\n## 3. 正しい操作でスタートからゴールまで\n\n- ${r.ok ? `ノークラッシュでゴール（${r.time.toFixed(1)}秒）` : `**${r.section}で${fmt(r)}（NG）**`}`);
+  if (!r.ok) failed++;
+}
+
+console.log(failed ? `\n**NG：${failed}件**` : '\n**すべてOK**');
+process.exit(failed ? 1 : 0);

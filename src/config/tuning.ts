@@ -29,6 +29,7 @@ export const T = {
   leanTorqueAir: 300, // 空中で車体を回す力
   leanTorqueGround: 140, // 地上での回す力（ウィリー・ジャックナイフ）
   leanShift: 0.2, // 重心を前後にずらす量 (m)
+  wheelieGain: 0.35, // 駆動の力でフロントが持ち上がる強さ（急な登りで開けすぎるとループアウト）
   airSpinDamp: 1.6, // 空中の回転の止まりやすさ
   riderSquatGain: 0.012, // 衝撃でライダーが膝・肘を曲げる量
   riderSquatHz: 4.0,
@@ -48,7 +49,14 @@ export const T = {
   cleanLandWindow: 0.12, // 前後輪がこの秒数以内に着地したら「きれいな着地」
   cleanLandAngle: 15, // 斜面とのずれがこの角度以内ならきれい (度)
   cleanLandBoost: 1.5, // きれいな着地での加速 (m/s)
-  crashLandAngle: 65, // 「中」以上の着地でこれ以上ずれていたらクラッシュ (度)
+  crashLandAngle: 34, // 「中」以上の着地で地面とこれ以上ずれていたらクラッシュ (度)
+  noseLandAngle: 18, // 前輪だけで着地して、これ以上前下がりならクラッシュ (度)
+  tailLandAngle: 30, // 後輪だけで着地して、これ以上前上がりならクラッシュ (度)
+  crashImpact: 16, // この速さ(m/s)以上で地面に叩きつけられたらクラッシュ
+  loopoutAngle: 72, // 後輪だけで走っていて、これ以上前上がりならひっくり返る (度)
+  endoAngle: 55, // 前輪だけで、これ以上前下がりなら前につんのめる (度)
+  flipHold: 0.2, // ループアウト・つんのめりの角度がこの秒数続いたらクラッシュ
+  respawnDelay: 0.6, // クラッシュから再開までの秒数
 
   // ── カメラ ──
   camViewHeight: 9.5, // 縦に見える範囲 (m)。大きいほど広角
@@ -89,6 +97,8 @@ export const T = {
   frictionWater: 0.75,
   dragMud: 55, // 泥の転がり抵抗 (N/(m/s))
   dragWater: 18, // 水の抵抗 (N/(m/s)²)
+  spinGripLoss: 0.25, // 後輪が空転したときに落ちるグリップの割合（固い土）
+  spinGripLossMud: 0.6, // 同じく泥（開けすぎると登れない）
 
   // ── 音 ──
   masterVolume: 0.8,
@@ -195,6 +205,7 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['leanTorqueAir', '空中の回転力', 0, 1000, 10],
       ['leanTorqueGround', '地上の回転力', 0, 600, 10],
       ['leanShift', '重心移動 (m)', 0, 0.5, 0.01],
+      ['wheelieGain', 'アクセルでフロントが上がる強さ', 0, 1.5, 0.01],
       ['airSpinDamp', '空中の回転の止まりやすさ', 0, 6, 0.1],
     ],
   },
@@ -206,7 +217,14 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['cleanLandWindow', 'きれいな着地の時間差 (秒)', 0, 0.4, 0.01],
       ['cleanLandAngle', 'きれいな着地の角度 (度)', 0, 45, 1],
       ['cleanLandBoost', 'きれいな着地の加速', 0, 5, 0.1],
-      ['crashLandAngle', 'クラッシュする角度 (度)', 20, 120, 1],
+      ['crashLandAngle', 'クラッシュする角度 (度)', 10, 90, 1],
+      ['noseLandAngle', '前輪から着地で転ぶ角度 (度)', 5, 60, 1],
+      ['tailLandAngle', '後輪だけの着地で転ぶ角度 (度)', 5, 80, 1],
+      ['crashImpact', '叩きつけで転ぶ速さ (m/s)', 8, 30, 0.5],
+      ['loopoutAngle', 'ループアウトの角度 (度)', 40, 100, 1],
+      ['endoAngle', '前につんのめる角度 (度)', 30, 90, 1],
+      ['flipHold', 'ひっくり返りの判定時間 (秒)', 0, 0.6, 0.02],
+      ['respawnDelay', '再開までの秒数', 0.2, 2, 0.05],
     ],
   },
   {
@@ -228,6 +246,8 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['frictionWater', '水たまりの摩擦', 0.05, 2, 0.05],
       ['dragMud', '泥の抵抗', 0, 200, 1],
       ['dragWater', '水の抵抗', 0, 80, 1],
+      ['spinGripLoss', '空転でグリップが落ちる量', 0, 1, 0.05],
+      ['spinGripLossMud', '泥で空転したときのグリップ低下', 0, 1, 0.05],
     ],
   },
 ];

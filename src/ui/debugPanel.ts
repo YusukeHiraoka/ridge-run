@@ -3,6 +3,8 @@ import { T, TUNING_GROUPS, type TuningKey } from '../config/tuning';
 /** ?debug=1 の調整パネル。スライダーで T の値をその場で変える */
 export class DebugPanel {
   private stats: HTMLElement;
+  /** 見出しの横にボタンを足す */
+  addButton: (label: string, fn: () => void) => void;
 
   constructor() {
     const defaults = { ...T };
@@ -26,6 +28,7 @@ export class DebugPanel {
       return b;
     };
     head.appendChild(title);
+    this.addButton = (label, fn) => head.insertBefore(btn(label, fn), title.nextSibling);
     const body = document.createElement('div');
     btn('値をコピー', () => {
       // 初期値から変えたものだけを書き出す（tuning.ts に貼り付けやすい形）

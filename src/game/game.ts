@@ -14,8 +14,9 @@ export type GameEvent =
   | { type: 'clean' }
   | { type: 'bottom'; v: number }
   | { type: 'splash'; s: number }
-  | { type: 'crash' }
-  | { type: 'gate'; index: number };
+  | { type: 'crash'; reason: string }
+  | { type: 'gate'; index: number }
+  | { type: 'checkpoint'; index: number };
 
 interface WheelState {
   body: Body;
@@ -37,11 +38,18 @@ export class Game {
   crashTimer = 0;
   rng = makeRng(12345);
   private wheels: WheelState[];
-  private safe: number[] = [];
-  private safeTimer = 0;
   private emitAcc = 0;
   private bottomCooldown = 0;
-  private crashRequested = false;
+  /** このステップで起きたクラッシュの原因（なければ null） */
+  private crashRequested: string | null = null;
+  /** 最後に通過したチェックポイントの番号（-1=スタート） */
+  checkpoint = -1;
+  /** 後輪が最後に急な登りにいてからの時間 */
+  private climbTime = 9;
+  private flipHold = 0;
+  /** アクセルを開けているのに進めない時間と、そのとき測り始めた位置 */
+  private stuckTime = 0;
+  private stuckX = 0;
   /** 後輪の空転量（音とパーティクル用） */
   slip = 0;
   rearSurface: Surface = 'hard';
@@ -79,31 +87,51 @@ export class Game {
       const t = tag(c);
       if (t !== 'rear' && t !== 'front') return;
       const w = t === 'rear' ? this.bike.rear : this.bike.front;
-      c.setFriction(this.terrain.friction(this.terrain.surfaceAt(w.getPosition().x)) * T.tireGrip);
+      const surface = this.terrain.surfaceAt(w.getPosition().x);
+      let f = this.terrain.friction(surface) * T.tireGrip;
+      // 後輪が空転しているとグリップが落ちる（開けすぎると泥の登りで進まない）
+      if (t === 'rear') f *= 1 - Math.min(1, Math.max(0, (this.slip - 1.5) / 4)) * (surface === 'mud' ? T.spinGripLossMud : T.spinGripLoss);
+      c.setFriction(f);
     });
   }
 
   private onContact(t: string | null, d: number) {
     if (t === 'rear') this.bike.rearContacts += d;
     else if (t === 'front') this.bike.frontContacts += d;
-    else if (t === 'head' && d > 0) this.crashRequested = true;
-    else if (t === 'chassis' && d > 0) {
+    else if (t === 'head' && d > 0) {
+      const p = this.pitch();
+      this.crash(p > 0.8 ? this.backFlipReason() : p < -0.8 ? '前に突っ込んだ' : '頭から落ちた');
+    } else if (t === 'chassis' && d > 0) {
       // 車体が地面に当たっただけならOK。ひっくり返っていたらクラッシュ
-      const x = this.bike.chassis.getPosition().x;
-      if (Math.abs(angleDiff(this.bike.chassis.getAngle(), this.terrain.slopeAt(x))) > Math.PI * 0.55)
-        this.crashRequested = true;
+      if (Math.abs(this.pitch()) > Math.PI * 0.55) this.crash('ひっくり返った');
     }
+  }
+
+  /** 地面に対する車体の傾き（rad, +が前上がり） */
+  pitch() {
+    const x = this.bike.chassis.getPosition().x;
+    return angleDiff(this.bike.chassis.getAngle(), this.terrain.slopeAt(x));
+  }
+
+  /** 後ろにひっくり返った原因：直前まで登っていたら「登りで」 */
+  private backFlipReason() {
+    return this.climbTime < 1.2 ? '登りでひっくり返った' : 'ウィリーしすぎてひっくり返った';
+  }
+
+  private crash(reason: string) {
+    if (!this.crashRequested) this.crashRequested = reason;
   }
 
   restart() {
     this.respawn(this.terrain.course.start);
-    this.safe = [];
+    this.checkpoint = -1;
     this.particles.count = 0;
     this.dirt = 0;
     this.gatesPassed.clear();
   }
 
-  private respawn(x: number) {
+  /** x の位置に止まった状態で置き直す（チェックポイントからの再開・テスト用） */
+  respawn(x: number) {
     this.bike.reset(x, this.terrain.heightAt(x), this.terrain.slopeAt(x));
     for (const w of this.wheels) {
       w.air = 0;
@@ -111,7 +139,13 @@ export class Game {
       w.prevVel.set(0, 0);
     }
     this.crashTimer = 0;
-    this.crashRequested = false;
+    this.crashRequested = null;
+    this.flipHold = 0;
+    this.climbTime = 9;
+    this.slip = 0;
+    this.stuckTime = 0;
+    this.stuckX = x;
+    this.lastX = x;
   }
 
   step(input: BikeInput) {
@@ -139,20 +173,55 @@ export class Game {
     }
 
     this.detectLandings();
+    this.detectFlip();
+    // アクセルを開けても3秒進めなければ、原因を出してチェックポイントからやり直す
+    const bx = bike.chassis.getPosition().x;
+    if (!active || !input.throttle || bx > this.stuckX + 0.5) {
+      this.stuckTime = 0;
+      this.stuckX = bx;
+    } else this.stuckTime += dt;
+    if (this.stuckTime > 3)
+      this.crash(this.rearSurface === 'mud' && this.slip > 2 ? '泥で空転して進めない（アクセルを開けすぎ）' : '引っかかって進めない');
     this.emitParticles(dt);
     this.detectGates();
     this.particles.update(dt, this.terrain);
 
-    // クラッシュ → 0.8秒後に少し前の安全な位置から再開
+    // クラッシュ → 少し間をおいて、直前のチェックポイントから再開
     if (this.crashRequested && active) {
-      this.crashTimer = 0.8;
-      this.events.push({ type: 'crash' });
+      this.crashTimer = T.respawnDelay;
+      this.events.push({ type: 'crash', reason: this.crashRequested });
     }
-    this.crashRequested = false;
+    this.crashRequested = null;
     if (this.crashTimer > 0) {
       this.crashTimer -= dt;
-      if (this.crashTimer <= 0) this.respawn(this.safe.length ? this.safe[0] : this.terrain.course.start);
-    } else this.recordSafe(dt);
+      if (this.crashTimer <= 0) this.respawn(this.checkpointX());
+    }
+  }
+
+  /** 最後に通過したチェックポイントの位置 */
+  checkpointX() {
+    const c = this.terrain.course;
+    return this.checkpoint >= 0 ? c.obstacles[this.checkpoint].at : c.start;
+  }
+
+  /** 地上でのループアウト（後ろにひっくり返る）と前転 */
+  private detectFlip() {
+    const b = this.bike;
+    if (this.crashTimer > 0) return;
+    const t = this.terrain;
+    const a = b.chassis.getAngle();
+    const deg = 180 / Math.PI;
+    // 崖のふちで斜面を測り違えないよう、後輪は「通ってきた地面」、前輪は「これから乗る地面」で測る
+    const rx = b.rear.getPosition().x;
+    const fx = b.front.getPosition().x;
+    const rearSlope = Math.atan2(t.heightAt(rx) - t.heightAt(rx - 0.8), 0.8);
+    const frontSlope = Math.atan2(t.heightAt(fx + 0.8) - t.heightAt(fx), 0.8);
+    this.climbTime = b.rearContacts > 0 && rearSlope > 0.3 ? 0 : this.climbTime + STEP;
+    // 一瞬だけの角度（コブの谷など）では転ばない。しばらく続いたらクラッシュ
+    const back = b.rearContacts > 0 && b.frontContacts === 0 && angleDiff(a, rearSlope) * deg > T.loopoutAngle;
+    const front = b.frontContacts > 0 && b.rearContacts === 0 && angleDiff(a, frontSlope) * deg < -T.endoAngle;
+    this.flipHold = back || front ? this.flipHold + STEP : 0;
+    if (this.flipHold >= T.flipHold) this.crash(back ? this.backFlipReason() : '前につんのめった');
   }
 
   /** 泥の転がり抵抗と水の抵抗 */
@@ -194,8 +263,14 @@ export class Game {
         this.landingDust(p.x, p.y - GEO.wheelR, impact, surface);
         if (surface === 'mud') this.dirt = Math.min(1, this.dirt + impact * 0.012);
 
-        const diff = Math.abs(angleDiff(bike.chassis.getAngle(), slope)) * (180 / Math.PI);
-        if (strength >= 1 && diff > T.crashLandAngle) this.crashRequested = true;
+        // 着地の判定：地面に対する傾き（+が前上がり）と、もう片方の車輪が浮いているか
+        const pitch = angleDiff(bike.chassis.getAngle(), slope) * (180 / Math.PI);
+        const diff = Math.abs(pitch);
+        const otherUp = i === 0 ? bike.frontContacts === 0 : bike.rearContacts === 0;
+        if (impact >= T.crashImpact) this.crash('強く叩きつけられた');
+        else if (strength >= 1 && i === 1 && otherUp && pitch < -T.noseLandAngle) this.crash('前輪から着地した');
+        else if (strength >= 1 && i === 0 && otherUp && pitch > T.tailLandAngle) this.crash('後輪だけで着地して後ろに倒れた');
+        else if (strength >= 1 && diff > T.crashLandAngle) this.crash('着地の角度が合っていない');
         // もう片方の車輪もほぼ同時に着地していたら「きれいな着地」
         const other = this.wheels[1 - i];
         if (this.time - other.landedAt < T.cleanLandWindow && other.landedAt > 0 && diff < T.cleanLandAngle && impact > 2) {
@@ -231,22 +306,12 @@ export class Game {
       }
     });
     this.lastX = x;
-  }
-
-  private recordSafe(dt: number) {
-    const b = this.bike;
-    this.safeTimer += dt;
-    if (this.safeTimer < 0.5) return;
-    this.safeTimer = 0;
-    const x = b.chassis.getPosition().x;
-    const ok =
-      b.rearContacts > 0 &&
-      b.frontContacts > 0 &&
-      Math.abs(angleDiff(b.chassis.getAngle(), this.terrain.slopeAt(x))) < 0.35 &&
-      this.terrain.waterLevelAt(x) === null;
-    if (!ok) return;
-    this.safe.push(x);
-    if (this.safe.length > 4) this.safe.shift(); // 約2秒前の位置から再開する
+    // チェックポイント（障害物の手前）
+    const obs = this.terrain.course.obstacles;
+    while (this.checkpoint + 1 < obs.length && x >= obs[this.checkpoint + 1].at) {
+      this.checkpoint++;
+      this.events.push({ type: 'checkpoint', index: this.checkpoint });
+    }
   }
 
   // ───────── パーティクルの発生 ─────────
