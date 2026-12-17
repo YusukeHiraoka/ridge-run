@@ -19,7 +19,8 @@ export class GhostView {
   }
 
   /** ワールド座標の変換がかかった ctx に描く。ppm：1mあたりのピクセル */
-  draw(ctx: CanvasRenderingContext2D, ghost: Float32Array, time: number, dt: number, ppm: number, bike = 'trail') {
+  /** tint：ゴーストの色（ランキングの人・CPUはその人の色）。alpha：濃さ */
+  draw(ctx: CanvasRenderingContext2D, ghost: Float32Array, time: number, dt: number, ppm: number, bike = 'trail', tint = 'rgba(200,235,255,0.55)', alpha = 0.42) {
     const g = ghostAt(ghost, time, this.buf);
     this.visible = !!g;
     if (!g) return;
@@ -40,12 +41,12 @@ export class GhostView {
     // 白っぽい水色に寄せて「ゴーストらしく」する
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.globalCompositeOperation = 'source-atop';
-    c.fillStyle = 'rgba(200,235,255,0.55)';
+    c.fillStyle = tint;
     c.fillRect(0, 0, size, size);
     c.globalCompositeOperation = 'source-over';
 
     ctx.save();
-    ctx.globalAlpha = 0.42;
+    ctx.globalAlpha = alpha;
     ctx.translate(cx, cy);
     ctx.scale(1 / ppm, -1 / ppm);
     ctx.drawImage(this.cv, -size / 2, -size / 2);

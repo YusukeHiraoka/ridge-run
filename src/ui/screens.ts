@@ -34,6 +34,11 @@ const css = `
 .rr-table td { padding: 5px 4px; border-top: 1px solid rgba(255,255,255,0.08); white-space: nowrap; }
 .rr-table td.n { text-align: left; max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
 .rr-table tr.me td { background: rgba(255,200,80,0.22); font-weight: 800; }
+.rr-table tr.pick { cursor: pointer; }
+.rr-table tr.pick:hover td { background: rgba(255,255,255,0.06); }
+.rr-table tr.sel td { background: rgba(47,123,255,0.35); }
+.rr-vs { display: flex; flex-direction: column; gap: 3px; align-items: center; margin-top: 6px; font-weight: 800; }
+.rr-vs .w { color: #9fe39f; } .rr-vs .l { color: #ff8a8a; }
 .rr-table tr.gap td { border: 0; padding: 0; text-align: center; color: rgba(255,255,255,0.5); }
 .rr-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
 .rr-tabs { display: flex; gap: 6px; justify-content: center; margin-bottom: 8px; }
@@ -639,6 +644,7 @@ export class Screens {
     onRetry: () => void;
     onSubmit: (setMsg: (m: string, ok?: boolean) => void, btn: HTMLButtonElement) => void;
     msg?: string; // 最初に出しておく一言
+    vs?: { name: string; color: string; time: number }[]; // 勝負した相手
     onRecords: () => void;
     onTitle: () => void;
   }) {
@@ -656,6 +662,16 @@ export class Screens {
       <div style="margin-top:6px;font-weight:800">${best}</div>
       <div class="rr-sub" style="margin-top:4px">スコア ${o.score.toLocaleString()} ／ クラッシュ ${o.crashes}回${o.localRank ? ` ／ この端末の記録で ${o.localRank}位` : ''}</div>
       <div class="rr-sub">金 ${fmtTime(o.medals.gold)}　銀 ${fmtTime(o.medals.silver)}　銅 ${fmtTime(o.medals.bronze)}</div>
+      ${
+        o.vs?.length
+          ? `<div class="rr-vs">${o.vs
+              .map((v) => {
+                const d = o.time - v.time;
+                return `<div class="${d < 0 ? 'w' : 'l'}">VS <span class="rr-dot" style="background:${v.color}"></span>${esc(v.name)}（${fmtTime(v.time)}）… ${d < 0 ? `勝ち！ ${d.toFixed(2)}秒` : `負け +${d.toFixed(2)}秒`}</div>`;
+              })
+              .join('')}</div>`
+          : ''
+      }
       <div class="rr-btns">
         <button class="rr-btn main" data-a="retry">もう一度</button>
         <button class="rr-btn" data-a="send" ${online ? '' : 'disabled'}>ランキングに送信</button>
@@ -704,7 +720,8 @@ export class Screens {
   }
 
   // ───────── オンラインランキング ─────────
-  ranking(o: { course: string; courseName: string; player: Player; onBack: () => void; tab?: 'course' | 'overall' }) {
+  /** onBattle があれば、コース別の行をタップして勝負する相手を選べる（2人まで） */
+  ranking(o: { course: string; courseName: string; player: Player; onBack: () => void; tab?: 'course' | 'overall'; onBattle?: (ids: string[]) => void }) {
     const tab = o.tab ?? 'course';
     const el = this.show(`
       <h2>ランキング</h2>
@@ -714,7 +731,30 @@ export class Screens {
       </div>
       <div class="rr-ctitle">${tab === 'course' ? `コース「${esc(o.courseName)}」` : '総合ランキング'}</div>
       <div class="body"><div class="rr-sub">読み込み中…</div></div>
-      <div class="rr-btns"><button class="rr-btn main" data-a="back">もどる</button></div>`);
+      <div class="rr-btns">
+        ${tab === 'course' && o.onBattle ? '<button class="rr-btn" data-a="battle" disabled>この人と勝負</button>' : ''}
+        <button class="rr-btn main" data-a="back">もどる</button>
+      </div>`);
+    // 勝負する相手を選ぶ（行をタップで選ぶ・外す。自分のベストと合わせて3体まで出すので2人まで）
+    const picked: string[] = [];
+    const battleBtn = el.querySelector<HTMLButtonElement>('[data-a=battle]');
+    const onBattle = o.onBattle;
+    if (battleBtn && onBattle) battleBtn.addEventListener('click', () => picked.length && onBattle([...picked]));
+    const pick = (tr: HTMLElement) => {
+      const id = tr.dataset.p!;
+      const i = picked.indexOf(id);
+      if (i >= 0) picked.splice(i, 1);
+      else {
+        if (picked.length >= 2) el.querySelector(`tr[data-p="${picked.shift()}"]`)?.classList.remove('sel');
+        picked.push(id);
+      }
+      tr.classList.toggle('sel', i < 0);
+      if (battleBtn) {
+        battleBtn.disabled = !picked.length;
+        battleBtn.textContent = picked.length > 1 ? `選んだ${picked.length}人と勝負` : 'この人と勝負';
+        battleBtn.classList.toggle('main', picked.length > 0);
+      }
+    };
     this.on(el, '[data-a=back]', o.onBack);
     this.on(el, '[data-a=course]', () => this.ranking({ ...o, tab: 'course' }));
     this.on(el, '[data-a=overall]', () => this.ranking({ ...o, tab: 'overall' }));
@@ -732,7 +772,7 @@ export class Screens {
         const mine = (r: RankRow) => (r.player_id === o.player.id ? 'me' : '');
         // コース別：順位・名前・タイム・スコア・バイク・日付
         const courseLine = (r: RankRow) =>
-          `<tr class="${mine(r)}">${who(r)}<td>${fmtTime(r.time_ms / 1000)}</td><td>${Number(r.score).toLocaleString()}</td><td>${esc(bikeName(r.bike_id))}</td><td>${fmtDate(r.created_at)}</td></tr>`;
+          `<tr class="${mine(r)}${o.onBattle && !mine(r) ? ' pick' : ''}" data-p="${esc(r.player_id)}">${who(r)}<td>${fmtTime(r.time_ms / 1000)}</td><td>${Number(r.score).toLocaleString()}</td><td>${esc(bikeName(r.bike_id))}</td><td>${fmtDate(r.created_at)}</td></tr>`;
         // 総合：順位・名前・コースごとのタイム（走っていなければ —）・合計タイム・合計スコア
         const overallLine = (r: RankRow) =>
           `<tr class="${mine(r)}">${who(r)}${COURSES.map((c) => {
@@ -753,11 +793,29 @@ export class Screens {
           ? `<div class="rr-scroll"><table class="rr-table"><tr>${head}</tr>${html}</table></div>`
           : '<div class="rr-sub">まだだれも記録していません。一番乗りのチャンス！</div>';
         if (!me) body.insertAdjacentHTML('beforeend', `<div class="rr-sub" style="margin-top:6px">${o.player.name ? 'あなたはまだこのランキングに記録がありません' : 'ゴール後の「ランキングに送信」で参加できます'}</div>`);
+        if (battleBtn && rows.length) {
+          body.insertAdjacentHTML('afterbegin', '<div class="rr-sub" style="margin-bottom:4px">名前をタップして勝負する相手を選ぶ（2人まで）。その人のゴーストと並んで走れます</div>');
+          body.querySelectorAll<HTMLElement>('tr.pick').forEach((tr) => tr.addEventListener('click', () => pick(tr)));
+        }
       })
       .catch((e) => {
         if (this.root !== el) return;
         body.innerHTML = `<div class="rr-sub">${e instanceof NetworkError ? '通信できませんでした。電波のよいところでもう一度開いてください' : 'ランキングを読み込めませんでした'}</div>`;
       });
+  }
+
+  /** お知らせ（読み込み中・失敗）。onRetry があれば「もう一度」 */
+  notice(o: { title: string; text?: string; onBack: () => void; onRetry?: () => void }) {
+    const el = this.show(`
+      <h2>${esc(o.title)}</h2>
+      ${o.text ? `<div class="rr-sub">${esc(o.text)}</div>` : ''}
+      <div class="rr-menu">
+        ${o.onRetry ? '<button class="rr-btn main" data-a="retry">もう一度</button>' : ''}
+        <button class="rr-btn" data-a="back">もどる</button>
+      </div>`);
+    if (o.onRetry) this.on(el, '[data-a=retry]', o.onRetry);
+    this.on(el, '[data-a=back]', o.onBack);
+    this.menuKeys(el, o.onBack);
   }
 
   // ───────── 名前と色の登録・変更 ─────────

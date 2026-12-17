@@ -188,10 +188,7 @@ export class Race {
       if (!raw) return null;
       const o = JSON.parse(raw);
       if (o.v !== 1) return null;
-      const bin = atob(o.ghost);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return { time: o.time, splits: o.splits, ghost: new Float32Array(bytes.buffer), bike: o.bike ?? 'trail' }; // バイクを選べる前の記録はトレール
+      return { time: o.time, splits: o.splits, ghost: base64ToGhost(o.ghost), bike: o.bike ?? 'trail' }; // バイクを選べる前の記録はトレール
     } catch {
       return null; // 壊れたデータは無視する
     }
@@ -241,6 +238,27 @@ export function ghostToBase64(g: Float32Array) {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
+}
+
+/** 文字列からゴーストに戻す（端末の保存・サーバーから読んだもの） */
+export function base64ToGhost(s: string) {
+  const bin = atob(s);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Float32Array(bytes.buffer);
+}
+
+/** ゴーストが初めて x に着いた時刻（秒）。まだ着いていなければ null */
+export function ghostTimeAtX(ghost: Float32Array, x: number): number | null {
+  const n = ghost.length / GHOST_STRIDE;
+  for (let i = 0; i < n; i++) {
+    const xi = ghost[i * GHOST_STRIDE];
+    if (xi < x) continue;
+    const x0 = i > 0 ? ghost[(i - 1) * GHOST_STRIDE] : xi;
+    const k = xi > x0 ? Math.min(1, Math.max(0, (x - x0) / (xi - x0))) : 1;
+    return (i + k) * STEP * GHOST_EVERY; // i 番目のコマは (i+1)×GHOST_EVERY ステップ目
+  }
+  return null;
 }
 
 /** 秒を 1:23.45 の形にする */

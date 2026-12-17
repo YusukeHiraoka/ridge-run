@@ -18,7 +18,9 @@ import { pruneOldVersions, resetLocalRecords } from './game/localData';
 import { drawRaceHud, readSafeArea } from './render/hud';
 import { Screens } from './ui/screens';
 import { loadPlayer } from './net/player';
-import { submit, flushPending, addPending, type Submission } from './net/ranking';
+import { submit, flushPending, addPending, fetchRival, type Submission, type Rival } from './net/ranking';
+import { NetworkError } from './net/supabase';
+import { ghostTimeAtX } from './game/race';
 import { registerName, savePlayer, ERROR_TEXT } from './net/player';
 import { judgeAir, scoreAir } from './game/tricks';
 import { ScoreHud } from './render/scoreHud';
@@ -207,6 +209,7 @@ function showBikes() {
 
 function showTitle() {
   if (!demo) startDemo();
+  rivals = []; // 勝負はタイトルに戻ったら終わり
   screen = 'title';
   screens.title({
     player,
@@ -271,7 +274,41 @@ function showCourses() {
 
 function showRanking(back: () => void) {
   screen = 'other';
-  screens.ranking({ course: course.id, courseName: course.name, player, onBack: back });
+  screens.ranking({ course: course.id, courseName: course.name, player, onBack: back, onBattle: (ids) => battle(ids, () => showRanking(back)) });
+}
+
+// ── 勝負：ランキングの人のゴーストと並んで走る（自分のベストのゴーストと合わせて最大3体） ──
+let rivals: { r: Rival; view: GhostView }[] = [];
+let battleToken = 0;
+/** 相手のゴーストを読み込んで、バイクセレクトへ。読み込み中に戻ったら何もしない */
+async function battle(ids: string[], back: () => void) {
+  const token = ++battleToken;
+  screen = 'other';
+  const cancel = () => {
+    battleToken++;
+    back();
+  };
+  screens.notice({ title: '相手のゴーストを読み込み中…', onBack: cancel });
+  try {
+    const list = await Promise.all(ids.map((id) => fetchRival(course.id, id)));
+    if (token !== battleToken) return;
+    rivals = list.map((r) => ({ r, view: new GhostView() }));
+    showBikes();
+  } catch (e) {
+    if (token !== battleToken) return;
+    screens.notice({
+      title: '相手のゴーストを読み込めませんでした',
+      text: e instanceof NetworkError ? '通信できませんでした。電波のよいところでもう一度ためしてください' : 'この人の走りのデータが見つかりませんでした',
+      onRetry: () => battle(ids, back),
+      onBack: cancel,
+    });
+  }
+}
+/** 相手との差（秒）。+ は自分が遅れている。ゴール後は最終タイムの差 */
+function rivalGap(r: Rival) {
+  if (race.result) return race.result.time - r.time;
+  const tr = ghostTimeAtX(r.ghost, curr[0]);
+  return tr === null ? null : race.time - tr;
 }
 
 function showResult(msg?: string) {
@@ -279,6 +316,7 @@ function showResult(msg?: string) {
   screen = 'result';
   return screens.result({
     msg,
+    vs: rivals.map(({ r }) => ({ name: r.name, color: r.color, time: r.time })),
     finishImg: bakeWord('FINISH!', 'hype', 50 * Math.min(2, dpr)),
     course: course.name,
     time: r.time,
@@ -585,7 +623,25 @@ let split: { index: number; time: number; diff: number | null; age: number } | n
 let resultDelay = 0;
 /** スコア（ジャンプの質でポイント） */
 const scoreHud = new ScoreHud();
-if (debug) Object.assign(window, { __rr: { game, race, tricks, scoreHud, animals, monkey, player, showResult } });
+if (debug)
+  Object.assign(window, {
+    __rr: {
+      get game() {
+        return game; // クレジットで景色を切り替えたら、そのシーンのゲーム
+      },
+      race,
+      tricks,
+      scoreHud,
+      animals,
+      monkey,
+      player,
+      showResult,
+      battle,
+      get rivals() {
+        return rivals;
+      },
+    },
+  });
 
 function handleRaceEvents() {
   for (const e of race.events) {
@@ -618,6 +674,12 @@ function handleRaceEvents() {
         const r = race.result!;
         lastRecord = { time: r.time, date: new Date().toISOString(), course: course.id, bike: game.bike.id, score: scoreHud.total, crashes: race.crashes };
         lastLocalRank = addRecord(lastRecord);
+        if (rivals.length) {
+          // 勝負の結果：全員に勝ったら WIN!
+          const win = rivals.every(({ r: rv }) => r.time < rv.time);
+          tricks.show(win ? 'WIN!' : 'LOSE...', win ? 'flip' : 'count', 80 * hudScale(), '', true, 2.4);
+          audio.trick(win ? 3 : 0);
+        }
         break;
       }
     }
@@ -845,8 +907,13 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
   drawProps(ctx, game.terrain, minX, maxX, 'log');
   decor.drawTrackside(ctx, minX, maxX, t, pose.cx, signsSeen);
   game.particles.draw(ctx, 0, minX, maxX);
-  if (race.best && race.state !== 'countdown') ghostView.draw(ctx, race.best.ghost, race.time, paused ? 0 : dt, ppm, race.best.bike);
+  if (race.best && race.state !== 'countdown' && !demo) ghostView.draw(ctx, race.best.ghost, race.time, paused ? 0 : dt, ppm, race.best.bike);
   else ghostView.visible = false;
+  // 勝負の相手：その人の色で、記録したときのバイクの見た目
+  for (const { r, view } of rivals) {
+    if (race.state !== 'countdown' && !demo) view.draw(ctx, r.ghost, race.time, paused ? 0 : dt, ppm, r.bike, `${r.color}99`, 0.5);
+    else view.visible = false;
+  }
   drawBike(ctx, pose, joints, game.dirt, bikeInfo(game.bike.id).look);
   drawWater(ctx, game.terrain, minX, maxX, t, true);
   game.particles.draw(ctx, 1, minX, maxX);
@@ -865,6 +932,17 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(225,245,255,0.75)';
     ctx.fillText('BEST', gx, gy);
+  }
+  for (const { r, view } of rivals) {
+    if (!view.visible) continue;
+    const [gx, gy] = toScreen(view.x, view.y + 2.2);
+    ctx.font = `800 ${11 * hudScale()}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3 * hudScale();
+    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+    ctx.strokeText(r.name, gx, gy);
+    ctx.fillStyle = r.color;
+    ctx.fillText(r.name, gx, gy);
   }
   popSigns(toScreen, pose.cx, ppm);
   const hudBottom = !menuOpen() ? drawHud(dt) : 0;
@@ -896,6 +974,34 @@ function drawHud(dt: number) {
   });
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  let bottom = hudBottom;
+  // 勝負の相手との差（+ は遅れ）
+  if (rivals.length && race.state !== 'countdown') {
+    for (const { r } of rivals) {
+      const g = rivalGap(r);
+      const gap = g === null ? '' : `${g > 0 ? '+' : '−'}${Math.abs(g).toFixed(2)}`;
+      ctx.font = `800 ${12 * s}px sans-serif`;
+      const nameW = ctx.measureText(r.name).width;
+      const gapW = ctx.measureText(gap).width;
+      const w = 14 * s + nameW + 8 * s + gapW + 20 * s;
+      const y = bottom + 14 * s;
+      ctx.fillStyle = 'rgba(15,22,32,0.6)';
+      roundRect(W / 2 - w / 2, y - 11 * s, w, 22 * s, 8 * s);
+      let x = W / 2 - w / 2 + 10 * s;
+      ctx.fillStyle = r.color;
+      ctx.beginPath();
+      ctx.arc(x + 4 * s, y, 4 * s, 0, Math.PI * 2);
+      ctx.fill();
+      x += 14 * s;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#fff';
+      ctx.fillText(r.name, x, y);
+      ctx.fillStyle = g !== null && g > 0 ? '#ff8a8a' : '#9fe39f';
+      ctx.fillText(gap, x + nameW + 8 * s, y);
+      ctx.textAlign = 'center';
+      bottom = y + 13 * s;
+    }
+  }
 
   if (toast.time > 0) {
     toast.time -= dt;
@@ -930,7 +1036,7 @@ function drawHud(dt: number) {
     msg('横にすると遊びやすいよ', 72 * s);
     ctx.globalAlpha = 1;
   }
-  return hudBottom;
+  return bottom;
 }
 
 let rotateHint = 0;

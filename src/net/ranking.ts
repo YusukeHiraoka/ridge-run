@@ -1,5 +1,6 @@
 import { rpc, select, NetworkError, online } from './supabase';
-import { registerName, savePlayer, ERROR_TEXT, type Player } from './player';
+import { registerName, savePlayer, ERROR_TEXT, PLAYER_COLORS, type Player } from './player';
+import { base64ToGhost } from '../game/race';
 
 // ランキングへの送信（オフラインなら保留して、次に通信できたときに送る）と読み込み
 
@@ -110,6 +111,25 @@ export async function flushPending(p: Player, retried = false): Promise<'name_ta
 }
 
 export const pendingCount = () => loadPending().length;
+
+/** 一緒に走る相手（ランキングの人のゴースト・CPU） */
+export interface Rival {
+  id: string;
+  name: string;
+  color: string;
+  bike: string;
+  ghost: Float32Array;
+  time: number; // その走りのタイム（秒）
+}
+
+/** ランキングの人のゴーストを読む。プレイヤーIDとコースIDだけで読める（合言葉や個人の情報は使わない） */
+export async function fetchRival(course: string, playerId: string): Promise<Rival> {
+  type Row = { ghost: string | null; time_ms: number; bike_id: string; players: { name: string; color: number } | null };
+  const rows = await select<Row>('times', `select=ghost,time_ms,bike_id,players(name,color)&course_id=eq.${encodeURIComponent(course)}&player_id=eq.${encodeURIComponent(playerId)}`);
+  const t = rows[0];
+  if (!t?.ghost) throw new Error('no_ghost');
+  return { id: playerId, name: t.players?.name ?? '???', color: PLAYER_COLORS[t.players?.color ?? 0] ?? '#fff', bike: t.bike_id, ghost: base64ToGhost(t.ghost), time: t.time_ms / 1000 };
+}
 
 const COLS = 'rank,player_id,name,color,time_ms,score,bike_id,created_at';
 

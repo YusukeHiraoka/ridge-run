@@ -19,7 +19,7 @@ import { pruneOldVersions, resetLocalRecords } from '../src/game/localData';
 import type { BikeInput } from '../src/physics/bike';
 import { T, BIKE_IDS, type BikeId } from '../src/config/tuning';
 import { judgeAir, scoreAir } from '../src/game/tricks';
-import { Race } from '../src/game/race';
+import { Race, ghostTimeAtX, GHOST_STRIDE, GHOST_EVERY } from '../src/game/race';
 import { state, landingSlope, skilledFor, TECH, type Technique } from '../src/game/autopilot';
 
 const course = process.env.COURSE === 'forest' ? forestCourse : testCourse;
@@ -27,6 +27,15 @@ const course = process.env.COURSE === 'forest' ? forestCourse : testCourse;
 const BIKE = (process.env.BIKE ?? 'trail') as BikeId;
 // 調整用：OVR='{"mx_power":1.2}' で調整値を上書きして走らせる
 Object.assign(T, JSON.parse(process.env.OVR ?? '{}'));
+
+// 勝負の相手との差に使う「ゴーストが x に着いた時刻」の確かめ（x = 2×(コマ番号+1) で進む作りもののゴースト）
+{
+  const g = new Float32Array(10 * GHOST_STRIDE);
+  for (let i = 0; i < 10; i++) g[i * GHOST_STRIDE] = 2 * (i + 1);
+  const dt = STEP * GHOST_EVERY;
+  const near = (a: number | null, b: number | null) => (a === null || b === null ? a === b : Math.abs(a - b) < 1e-9);
+  if (!near(ghostTimeAtX(g, 2), dt) || !near(ghostTimeAtX(g, 5), 2.5 * dt) || !near(ghostTimeAtX(g, 21), null)) throw new Error('ghostTimeAtX がおかしい');
+}
 const HZ = 1 / STEP;
 
 /** その障害物のコツを1つ抜いた操作（抜くと失敗するなら、そのコツは必要） */
