@@ -351,6 +351,13 @@ function handleEvents() {
       case 'air': {
         const j = judgeAir(e);
         if (!j) break;
+        if (j.small) {
+          // 着地が乱れたフリップ：文字は小さく、得点は半分、コンボは切れたまま
+          tricks.show(j.word, j.rank, 40 * hudScale() * 0.6);
+          audio.trick(1);
+          if (race.state === 'racing') scoreHud.add(scoreAir(e, j.word), bikeScreen[0], bikeScreen[1], dpr, RANK_COLOR[j.rank]);
+          break;
+        }
         combo++;
         const mult = Math.min(combo, T.comboMax);
         trick(j.word, j.rank, combo >= 2 ? `COMBO x${mult}` : '');

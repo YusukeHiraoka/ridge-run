@@ -306,7 +306,15 @@ course.obstacles.forEach((o, i) => {
     ['BACKFLIP!', { ...base, time: 1.6, rot: Math.PI * 2 }],
     ['FRONTFLIP!', { ...base, rot: -Math.PI * 1.9 }],
     ['DOUBLE BACKFLIP!', { ...base, rot: Math.PI * 4.1 }],
+    // 着地が乱れたら：フリップ以外は出さない、フリップは（小さく）出す
+    [null, { ...base, rough: true }],
+    [null, { ...base, time: 1.6, clean: true, rough: true }],
+    ['FRONTFLIP!', { ...base, rot: -Math.PI * 2, rough: true }],
+    ['DOUBLE BACKFLIP!', { ...base, rot: Math.PI * 4, rough: true }],
   ];
+  // 乱れた着地のフリップは小さく、きれいなフリップは大きく
+  if (!judgeAir({ ...base, rot: Math.PI * 2, rough: true })?.small) bad.push(['乱れた着地のフリップが小さくならない', base]);
+  if (judgeAir({ ...base, rot: Math.PI * 2 })?.small) bad.push(['きれいなフリップが小さくなる', base]);
   const bad = cases.filter(([w, e]) => a(e) !== w);
   // スコア：基本点・きれいな着地・大ジャンプの加点・回転の倍々
   const sc = (e: Parameters<typeof judgeAir>[0] & { height?: number }) => scoreAir({ height: 0, ...e }, a(e) ?? '');
@@ -316,6 +324,9 @@ course.obstacles.forEach((o, i) => {
     ['BIG AIR（10m・高さ2m）', sc({ ...base, time: 1.2, dist: 10, height: 2 }), T.scoreBigAir + 10 * T.scorePerMeter + 2 * T.scorePerHeight],
     ['2回転は1回転より scoreFlip 分多い', sc({ ...base, rot: Math.PI * 4 }) - sc({ ...base, rot: Math.PI * 2 }), T.scoreFlip],
     ['3回転は2回転より 2×scoreFlip 多い', sc({ ...base, rot: Math.PI * 6 }) - sc({ ...base, rot: Math.PI * 4 }), T.scoreFlip * 2],
+    ['乱れた着地のフリップは回転の点の半分', sc({ ...base, time: 1.6, dist: 15, rot: Math.PI * 2, rough: true }), T.scoreFlip / 2],
+    ['乱れた着地の2回転は scoreFlip（倍々の半分）', sc({ ...base, rot: Math.PI * 4, rough: true }), T.scoreFlip],
+    ['乱れた着地（回転なし）は0点', sc({ ...base, time: 1.6, rough: true }), 0],
   ];
   for (const [name, got, want] of scoreCases) if (got !== want) bad.push([`スコア ${name}: ${got}（期待 ${want}）`, base]);
   console.log(`\n## 4. 文字演出の言葉とスコア\n\n- ${bad.length ? `**${bad.length}件まちがい（NG）**: ` + bad.map(([w, e]) => `${w}→${a(e)}`).join(', ') : `${cases.length + scoreCases.length}件すべて正しい`}`);
@@ -342,9 +353,66 @@ course.obstacles.forEach((o, i) => {
   });
 }
 
-// ───────── 6. カウントダウン中・再開直後に勝手に動かないか ─────────
+// ───────── 6. 後半のジャンプで、空中で回転するとフリップが判定され、点が入るか ─────────
 {
-  console.log(`\n## 6. カウントダウン中・再開直後に、何も入力しなければその場から動かないか（前後のずれ 5cm まで）\n`);
+  console.log(`\n## 6. 後半のジャンプで、空中で回転する入力をするとフリップが判定され、スコアが入るか\n`);
+  console.log('| ジャンプ | 操作 | 回転 | 判定 | 着地 | スコア | 結果 |');
+  console.log('|---|---|---|---|---|---|---|');
+  /** 障害物の手前から走り、空中で回転させる。aim：1回転したら着地の斜面に合わせる、hold：空中ずっと押し続ける */
+  const flipRun = (id: string, speed: number, dir: 1 | -1, mode: 'aim' | 'hold') => {
+    const g = new Game(course);
+    const oi = course.obstacles.findIndex((q) => q.id === id);
+    g.respawn(course.obstacles[oi].at);
+    const end = course.obstacles[oi + 1]?.at ?? course.finish;
+    let unwrapped = g.bike.chassis.getAngle();
+    let last = unwrapped;
+    let a0 = 0;
+    let wasAir = false;
+    for (let i = 0; i < 25 * HZ && g.bike.chassis.getPosition().x < end; i++) {
+      const b = g.bike;
+      const s = state(g);
+      const air = !s.rearG && !s.frontG;
+      unwrapped += s.a - last;
+      last = s.a;
+      if (air && !wasAir) a0 = unwrapped;
+      wasAir = air;
+      let inp: BikeInput;
+      if (air) {
+        const slope = landingSlope(g, s);
+        const target = Math.round((a0 - slope) / (2 * Math.PI)) * 2 * Math.PI + slope + dir * 2 * Math.PI + 0.03;
+        const e = target - (unwrapped + s.w * 0.15);
+        inp = { throttle: false, brake: false, lean: mode === 'hold' ? -dir : e > 0.05 ? -1 : e < -0.05 ? 1 : 0 };
+      } else inp = { throttle: b.speed < speed, brake: b.speed > speed + 1.5, lean: 0 };
+      if (inp.throttle) inp.brake = false;
+      g.step(inp);
+      for (const e of g.events) {
+        if (e.type === 'crash') return { e: null, crash: e.reason };
+        if (e.type === 'air' && Math.abs(e.rot) > Math.PI) return { e, crash: null };
+      }
+      g.events.length = 0;
+    }
+    return { e: null, crash: null };
+  };
+  const cases: [string, string, number, 1 | -1, 'aim' | 'hold', boolean][] = [
+    ['bigjump', 'バク転して着地の坂に合わせる', 20.5, 1, 'aim', false],
+    ['triple', '前傾を押し続ける（速すぎて叩きつける）', 18, -1, 'hold', true],
+  ];
+  for (const [id, how, sp, dir, mode, rough] of cases) {
+    const r = flipRun(id, sp, dir, mode);
+    const name = course.obstacles.find((q) => q.id === id)!.name;
+    const j = r.e ? judgeAir(r.e) : null;
+    const pts = r.e && j ? scoreAir(r.e, j.word) : 0;
+    const wantFlip = T.scoreFlip * (rough ? 0.5 : 1);
+    const ok = !!r.e && !!j && j.word.includes(dir > 0 ? 'BACKFLIP' : 'FRONTFLIP') && !!j.small === rough && pts >= wantFlip;
+    if (!ok) failed++;
+    const rot = r.e ? `${Math.round((r.e.rot * 180) / Math.PI)}°` : '-';
+    console.log(`| ${name} | ${how} | ${rot} | ${j ? j.word + (j.small ? '（小さく）' : '') : r.crash ? `✗ ${r.crash}` : '出ない'} | ${r.e ? (r.e.rough ? '乱れ' : 'OK') : '-'} | ${pts} | ${ok ? 'OK' : '**NG**'} |`);
+  }
+}
+
+// ───────── 7. カウントダウン中・再開直後に勝手に動かないか ─────────
+{
+  console.log(`\n## 7. カウントダウン中・再開直後に、何も入力しなければその場から動かないか（前後のずれ 5cm まで）\n`);
   console.log('サスペンションが沈んで落ち着く縦の動きは許す（沈み込みの量も表に出す）\n');
   console.log('| 場面 | 前後のずれ（最大） | 沈み込み（最大） | 結果 |');
   console.log('|---|---|---|---|');

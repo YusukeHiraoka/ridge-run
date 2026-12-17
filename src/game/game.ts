@@ -20,7 +20,7 @@ export type GameEvent =
   /** 転ばないが乱れた着地（大きく減速してよろける） */
   | { type: 'stumble'; reason: string }
   /** ジャンプを転ばずに着地し終えた（着地の少しあとに出す） */
-  | { type: 'air'; time: number; height: number; dist: number; rot: number; clean: boolean; strength: 0 | 1 | 2 };
+  | { type: 'air'; time: number; height: number; dist: number; rot: number; clean: boolean; strength: 0 | 1 | 2; rough: boolean };
 
 /** 1回のジャンプの記録 */
 interface AirRecord {
@@ -32,6 +32,8 @@ interface AirRecord {
   dist: number;
   clean: boolean;
   strength: 0 | 1 | 2;
+  /** 着地が乱れた（回転を決めていれば小さく出す。それ以外の言葉は出さない） */
+  rough: boolean;
   wait: number; // 着地してから結果を出すまでの残り時間
 }
 
@@ -157,7 +159,8 @@ export class Game {
     const dir = this.pitch() >= 0 ? -1 : 1;
     b.chassis.applyAngularImpulse(dir * b.chassis.getInertia() * 1.2);
     this.events.push({ type: 'stumble', reason });
-    this.air = null; // 乱れた着地のジャンプは点にしない
+    // ジャンプの記録は消さずに「乱れた」印だけつける（回転を決めたフリップまで消えてしまうため）
+    if (this.air) this.air.rough = true;
   }
 
   private crash(reason: string) {
@@ -258,7 +261,7 @@ export class Game {
       if (!this.air || this.air.wait < 1) {
         // 着地後の待ちの間にまた飛んだら、新しいジャンプとして数え直す
         if (this.air && this.air.wait < 1) this.finishAir();
-        this.air = { t0: this.time, x0: p.x, height: 0, rot: 0, time: 0, dist: 0, clean: false, strength: 0, wait: 1 };
+        this.air = { t0: this.time, x0: p.x, height: 0, rot: 0, time: 0, dist: 0, clean: false, strength: 0, rough: false, wait: 1 };
       }
       const r = this.air;
       r.rot += da;
@@ -277,7 +280,7 @@ export class Game {
   private finishAir() {
     const r = this.air!;
     this.air = null;
-    if (r.time > 0.25) this.events.push({ type: 'air', time: r.time, height: r.height, dist: r.dist, rot: r.rot, clean: r.clean, strength: r.strength });
+    if (r.time > 0.25) this.events.push({ type: 'air', time: r.time, height: r.height, dist: r.dist, rot: r.rot, clean: r.clean && !r.rough, strength: r.strength, rough: r.rough });
   }
 
   /** 地上でのループアウト（後ろにひっくり返る）と前転 */
