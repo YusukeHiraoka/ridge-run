@@ -33,6 +33,8 @@ export class Race {
   /** 今回の結果（ゴールしたとき） */
   result: { time: number; medal: Medal; prevBest: number | null; newBest: boolean } | null = null;
   private rec: number[] = [];
+  /** 今回の走りのゴースト（ゴールしたとき。ランキングに送る） */
+  lastGhost: Float32Array | null = null;
 
   constructor(
     private game: Game,
@@ -55,6 +57,7 @@ export class Race {
     this.crashes = 0;
     this.result = null;
     this.rec = [];
+    this.lastGhost = null;
     this.events.length = 0;
     this.events.push({ type: 'count', n: COUNT_TIME });
   }
@@ -108,10 +111,11 @@ export class Race {
     const time = this.time;
     const m = this.game.terrain.course.medals;
     const medal: Medal = time <= m.gold ? 'gold' : time <= m.silver ? 'silver' : time <= m.bronze ? 'bronze' : null;
+    this.lastGhost = new Float32Array(this.rec);
     const prevBest = this.best?.time ?? null;
     const newBest = prevBest === null || time < prevBest;
     if (newBest) {
-      this.best = { time, splits: [...this.splits], ghost: new Float32Array(this.rec) };
+      this.best = { time, splits: [...this.splits], ghost: this.lastGhost };
       this.save();
     }
     this.result = { time, medal, prevBest, newBest };
@@ -125,11 +129,8 @@ export class Race {
 
   private save() {
     const b = this.best!;
-    const bytes = new Uint8Array(b.ghost.buffer);
-    let bin = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     try {
-      this.store?.setItem(this.key, JSON.stringify({ v: 1, time: b.time, splits: b.splits, ghost: btoa(bin) }));
+      this.store?.setItem(this.key, JSON.stringify({ v: 1, time: b.time, splits: b.splits, ghost: ghostToBase64(b.ghost) }));
     } catch {
       // 容量いっぱいなどで保存できなくても、遊ぶのは続けられる
     }
@@ -163,6 +164,14 @@ export function ghostAt(ghost: Float32Array, time: number, out: Float64Array) {
     out[j] = a + (ghost[(i + 1) * GHOST_STRIDE + j] - a) * k;
   }
   return out;
+}
+
+/** ゴーストを文字列にする（保存・送信用） */
+export function ghostToBase64(g: Float32Array) {
+  const bytes = new Uint8Array(g.buffer, g.byteOffset, g.byteLength);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
 }
 
 /** 秒を 1:23.45 の形にする */

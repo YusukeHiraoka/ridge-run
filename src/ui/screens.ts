@@ -1,0 +1,309 @@
+import { fmtTime, type Medal } from '../game/race';
+import { loadRecords, type RunRecord } from '../game/records';
+import { bikeName } from '../data/bikes';
+import { PLAYER_COLORS, registerName, transferCode, applyTransferCode, type Player } from '../net/player';
+import { courseRankingWithMe, overallRankingWithMe, type RankRow } from '../net/ranking';
+import { online, NetworkError } from '../net/supabase';
+
+// タイトル・リザルト・記録・ランキング・名前登録・引き継ぎの画面（HTMLで重ねる。文字入力とスクロールのため）
+
+const css = `
+.rr-ov { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+  background: rgba(8,12,20,0.55); touch-action: pan-y; font-family: inherit; color: #f3f6fa;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.rr-panel { background: rgba(18,26,40,0.94); border-radius: 16px; padding: 14px 18px; width: min(560px, 92vw);
+  max-height: 92%; overflow-y: auto; box-shadow: 0 10px 40px rgba(0,0,0,0.4); text-align: center; -webkit-overflow-scrolling: touch; }
+.rr-panel h2 { margin: 2px 0 8px; font-size: 18px; }
+.rr-btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
+.rr-btn { font: inherit; font-weight: 800; font-size: 15px; border: 0; border-radius: 10px; padding: 9px 16px; color: #fff;
+  background: #33465f; cursor: pointer; touch-action: manipulation; }
+.rr-btn.main { background: #ff8a1f; }
+.rr-btn:disabled { opacity: 0.5; }
+.rr-time { font: 800 40px ui-monospace, Menlo, monospace; letter-spacing: 1px; }
+.rr-sub { color: rgba(255,255,255,0.7); font-size: 12px; }
+.rr-msg { min-height: 18px; font-size: 13px; font-weight: 700; margin-top: 6px; }
+.rr-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rr-table th { color: rgba(255,255,255,0.6); font-weight: 600; font-size: 11px; padding: 3px 4px; }
+.rr-table td { padding: 5px 4px; border-top: 1px solid rgba(255,255,255,0.08); white-space: nowrap; }
+.rr-table td.n { text-align: left; max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
+.rr-table tr.me td { background: rgba(255,200,80,0.22); font-weight: 800; }
+.rr-table tr.gap td { border: 0; padding: 0; text-align: center; color: rgba(255,255,255,0.5); }
+.rr-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+.rr-tabs { display: flex; gap: 6px; justify-content: center; margin-bottom: 8px; }
+.rr-tabs .rr-btn { padding: 6px 12px; font-size: 13px; }
+.rr-tabs .rr-btn.on { background: #2f7bff; }
+.rr-input { font: inherit; font-size: 18px; padding: 8px 10px; border-radius: 8px; border: 2px solid #3d5576; background: #0f1724;
+  color: #fff; width: min(320px, 80%); text-align: center; }
+.rr-colors { display: flex; gap: 8px; justify-content: center; margin: 10px 0; }
+.rr-colors button { width: 30px; height: 30px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; touch-action: manipulation; }
+.rr-colors button.on { border-color: #fff; }
+.rr-medal { display: inline-block; width: 30px; height: 30px; border-radius: 50%; vertical-align: middle; margin-right: 8px;
+  box-shadow: inset 0 0 0 3px rgba(0,0,0,0.25); }
+.rr-logo { font: 400 54px Anton, Impact, "Arial Black", sans-serif; letter-spacing: 2px; margin: 0;
+  background: linear-gradient(#fff36b, #ff9a1f 55%, #e8202a); -webkit-background-clip: text; background-clip: text; color: transparent;
+  -webkit-text-stroke: 1.5px #3a0d0d; transform: skewX(-10deg); filter: drop-shadow(3px 4px 0 #5c0710); }
+@media (max-height: 420px) { .rr-time { font-size: 32px; } .rr-logo { font-size: 42px; } .rr-panel { padding: 10px 14px; } }
+`;
+
+const MEDAL_BG: Record<Exclude<Medal, null>, string> = {
+  gold: 'radial-gradient(circle at 35% 35%, #fff4b0, #f2b81c 60%, #8a5a00)',
+  silver: 'radial-gradient(circle at 35% 35%, #ffffff, #c3ccd6 60%, #5c6670)',
+  bronze: 'radial-gradient(circle at 35% 35%, #ffd7b0, #c9773a 60%, #5e300e)',
+};
+const MEDAL_NAME = { gold: '金', silver: '銀', bronze: '銅' };
+
+const fmtDate = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+/** 文字を HTML として安全に入れる */
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+export class Screens {
+  private root: HTMLDivElement | null = null;
+  /** 画面が開いている間はゲームを止める・キー操作をゲームに渡さない */
+  get open() {
+    return this.root !== null;
+  }
+
+  constructor() {
+    const st = document.createElement('style');
+    st.textContent = css;
+    document.head.appendChild(st);
+  }
+
+  close() {
+    this.root?.remove();
+    this.root = null;
+  }
+
+  private show(html: string) {
+    this.close();
+    const ov = document.createElement('div');
+    ov.className = 'rr-ov';
+    ov.innerHTML = `<div class="rr-panel">${html}</div>`;
+    // 画面の中のキー操作はゲームに渡さない
+    ov.addEventListener('keydown', (e) => e.stopPropagation());
+    document.body.appendChild(ov);
+    this.root = ov;
+    return ov;
+  }
+
+  private on(el: HTMLElement, sel: string, fn: () => void) {
+    el.querySelector<HTMLElement>(sel)?.addEventListener('click', fn);
+  }
+
+  // ───────── タイトル ─────────
+  title(o: { course: string; best: number | null; player: Player; onStart: () => void; onRanking: () => void; onName: () => void; onTransfer: () => void }) {
+    const p = o.player;
+    const el = this.show(`
+      <p class="rr-logo">RIDGE RUN</p>
+      <div class="rr-sub">オフロードバイク・タイムアタック</div>
+      <div style="margin:10px 0 2px;font-weight:700">コース「${esc(o.course)}」</div>
+      <div class="rr-sub">自己ベスト ${o.best === null ? '--:--.--' : fmtTime(o.best)}</div>
+      <div class="rr-sub" style="margin-top:4px">${p.name ? `<span class="rr-dot" style="background:${PLAYER_COLORS[p.color]}"></span>${esc(p.name)}` : 'プレイヤー名：未登録'}</div>
+      <div class="rr-btns">
+        <button class="rr-btn main" data-a="start">スタート</button>
+        <button class="rr-btn" data-a="rank">ランキング</button>
+        <button class="rr-btn" data-a="name">${p.name ? '名前・色を変える' : 'プレイヤー名を登録'}</button>
+        <button class="rr-btn" data-a="transfer">引き継ぎコード</button>
+      </div>
+      ${'ontouchstart' in window ? '' : '<div class="rr-sub" style="margin-top:8px">キーボード：→ アクセル ／ ← ブレーキ ／ ↑↓ 体重移動 ／ R やり直し</div>'}`);
+    this.on(el, '[data-a=start]', o.onStart);
+    this.on(el, '[data-a=rank]', o.onRanking);
+    this.on(el, '[data-a=name]', o.onName);
+    this.on(el, '[data-a=transfer]', o.onTransfer);
+    el.querySelector<HTMLElement>('[data-a=start]')?.focus();
+  }
+
+  // ───────── リザルト ─────────
+  result(o: {
+    finishImg: HTMLCanvasElement;
+    course: string;
+    time: number;
+    medal: Medal;
+    newBest: boolean;
+    prevBest: number | null;
+    crashes: number;
+    score: number;
+    localRank: number | null;
+    medals: { gold: number; silver: number; bronze: number };
+    onRetry: () => void;
+    onSubmit: (setMsg: (m: string, ok?: boolean) => void, btn: HTMLButtonElement) => void;
+    onRecords: () => void;
+    onTitle: () => void;
+  }) {
+    const best = o.newBest
+      ? `<span style="color:#ffe066">${o.prevBest === null ? '初めての完走！ゴーストを記録しました' : `自己ベスト更新！（${(o.time - o.prevBest).toFixed(2)}秒）`}</span>`
+      : `<span style="color:#ff8a8a">ベスト ${fmtTime(o.prevBest!)} まで +${(o.time - o.prevBest!).toFixed(2)}秒</span>`;
+    const medal = o.medal
+      ? `<span class="rr-medal" style="background:${MEDAL_BG[o.medal]}"></span><b style="font-size:20px">${MEDAL_NAME[o.medal]}メダル</b>`
+      : `<b>メダルなし（あと少し！）</b>`;
+    const el = this.show(`
+      <div class="fin"></div>
+      <div class="rr-sub">${esc(o.course)}</div>
+      <div class="rr-time">${fmtTime(o.time)}</div>
+      <div>${medal}</div>
+      <div style="margin-top:6px;font-weight:800">${best}</div>
+      <div class="rr-sub" style="margin-top:4px">スコア ${o.score.toLocaleString()} ／ クラッシュ ${o.crashes}回${o.localRank ? ` ／ この端末の記録で ${o.localRank}位` : ''}</div>
+      <div class="rr-sub">金 ${fmtTime(o.medals.gold)}　銀 ${fmtTime(o.medals.silver)}　銅 ${fmtTime(o.medals.bronze)}</div>
+      <div class="rr-btns">
+        <button class="rr-btn main" data-a="retry">もう一度</button>
+        <button class="rr-btn" data-a="send" ${online ? '' : 'disabled'}>ランキングに送信</button>
+        <button class="rr-btn" data-a="rec">記録を見る</button>
+        <button class="rr-btn" data-a="title">タイトルへ</button>
+      </div>
+      <div class="rr-msg"></div>`);
+    const img = o.finishImg;
+    img.style.cssText = 'max-width:80%;height:auto;max-height:64px;margin-top:-6px';
+    el.querySelector('.fin')!.appendChild(img);
+    const msg = el.querySelector<HTMLElement>('.rr-msg')!;
+    const setMsg = (m: string, ok = true) => {
+      msg.textContent = m;
+      msg.style.color = ok ? '#9fe39f' : '#ff8a8a';
+    };
+    if (!online) setMsg('オンラインランキングは設定されていません', false);
+    this.on(el, '[data-a=retry]', o.onRetry);
+    this.on(el, '[data-a=send]', () => o.onSubmit(setMsg, el.querySelector('[data-a=send]')!));
+    this.on(el, '[data-a=rec]', o.onRecords);
+    this.on(el, '[data-a=title]', o.onTitle);
+    el.querySelector<HTMLElement>('[data-a=retry]')?.focus();
+    /** 送信ボタンを押したのと同じことをする（名前を登録した直後に送るため） */
+    return () => el.querySelector<HTMLButtonElement>('[data-a=send]')?.click();
+  }
+
+  // ───────── この端末の記録（上位10件） ─────────
+  records(course: string, courseName: string, highlight: RunRecord | null, onBack: () => void) {
+    const list = loadRecords(course);
+    const rows = list
+      .map(
+        (r, i) =>
+          `<tr class="${highlight && r.date === highlight.date ? 'me' : ''}"><td>${i + 1}</td><td>${fmtTime(r.time)}</td><td>${r.score.toLocaleString()}</td><td>${esc(bikeName(r.bike))}</td><td>${fmtDate(r.date)}</td></tr>`,
+      )
+      .join('');
+    const el = this.show(`
+      <h2>この端末の記録（${esc(courseName)}）</h2>
+      ${list.length ? `<table class="rr-table"><tr><th>順位</th><th>タイム</th><th>スコア</th><th>バイク</th><th>日時</th></tr>${rows}</table>` : '<div class="rr-sub">まだ記録がありません</div>'}
+      <div class="rr-btns"><button class="rr-btn main" data-a="back">もどる</button></div>`);
+    this.on(el, '[data-a=back]', onBack);
+  }
+
+  // ───────── オンラインランキング ─────────
+  ranking(o: { course: string; courseName: string; player: Player; onBack: () => void; tab?: 'course' | 'overall' }) {
+    const tab = o.tab ?? 'course';
+    const el = this.show(`
+      <h2>ランキング</h2>
+      <div class="rr-tabs">
+        <button class="rr-btn ${tab === 'course' ? 'on' : ''}" data-a="course">${esc(o.courseName)}</button>
+        <button class="rr-btn ${tab === 'overall' ? 'on' : ''}" data-a="overall">総合（全コースの合計）</button>
+      </div>
+      <div class="body"><div class="rr-sub">読み込み中…</div></div>
+      <div class="rr-btns"><button class="rr-btn main" data-a="back">もどる</button></div>`);
+    this.on(el, '[data-a=back]', o.onBack);
+    this.on(el, '[data-a=course]', () => this.ranking({ ...o, tab: 'course' }));
+    this.on(el, '[data-a=overall]', () => this.ranking({ ...o, tab: 'overall' }));
+    const body = el.querySelector<HTMLElement>('.body')!;
+    if (!online) {
+      body.innerHTML = '<div class="rr-sub">オンラインランキングは設定されていません</div>';
+      return;
+    }
+    const load = tab === 'course' ? courseRankingWithMe(o.course, o.player.id) : overallRankingWithMe(o.player.id);
+    load
+      .then(({ rows, me }) => {
+        if (this.root !== el) return; // 読み込み中に画面が変わった
+        const line = (r: RankRow) =>
+          `<tr class="${r.player_id === o.player.id ? 'me' : ''}"><td>${r.rank}</td><td class="n"><span class="rr-dot" style="background:${PLAYER_COLORS[r.color] ?? '#fff'}"></span>${esc(r.name)}</td><td>${fmtTime(r.time_ms / 1000)}${r.courses !== undefined ? `<span class="rr-sub">（${r.courses}コース）</span>` : ''}</td><td>${Number(r.score).toLocaleString()}</td><td>${esc(bikeName(r.bike_id))}</td><td>${fmtDate(r.created_at)}</td></tr>`;
+        let html = rows.map(line).join('');
+        // 自分が圏外なら一番下に自分の順位を出す
+        if (me && !rows.some((r) => r.player_id === me.player_id)) html += `<tr class="gap"><td colspan="6">⋮</td></tr>${line(me)}`;
+        body.innerHTML = rows.length
+          ? `<table class="rr-table"><tr><th>順位</th><th>名前</th><th>${tab === 'course' ? 'タイム' : '合計タイム'}</th><th>スコア</th><th>バイク</th><th>日付</th></tr>${html}</table>`
+          : '<div class="rr-sub">まだだれも記録していません。一番乗りのチャンス！</div>';
+        if (!me) body.insertAdjacentHTML('beforeend', `<div class="rr-sub" style="margin-top:6px">${o.player.name ? 'あなたはまだこのランキングに記録がありません' : 'ゴール後の「ランキングに送信」で参加できます'}</div>`);
+      })
+      .catch((e) => {
+        if (this.root !== el) return;
+        body.innerHTML = `<div class="rr-sub">${e instanceof NetworkError ? '通信できませんでした。電波のよいところでもう一度開いてください' : 'ランキングを読み込めませんでした'}</div>`;
+      });
+  }
+
+  // ───────── 名前と色の登録・変更 ─────────
+  register(o: { player: Player; onDone: () => void; onCancel: () => void; note?: string }) {
+    const p = o.player;
+    let color = p.color;
+    const el = this.show(`
+      <h2>${p.name ? '名前・色を変える' : 'プレイヤー名の登録'}</h2>
+      ${o.note ? `<div class="rr-sub" style="margin-bottom:6px">${esc(o.note)}</div>` : ''}
+      <input class="rr-input" maxlength="12" placeholder="名前（1〜12文字）" value="${esc(p.name ?? '')}" />
+      <div class="rr-colors">${PLAYER_COLORS.map((c, i) => `<button data-c="${i}" style="background:${c}" class="${i === color ? 'on' : ''}" aria-label="色${i + 1}"></button>`).join('')}</div>
+      <div class="rr-sub">同じ名前は登録できません。名前はあとから変えられます</div>
+      <div class="rr-btns"><button class="rr-btn main" data-a="ok">登録する</button><button class="rr-btn" data-a="cancel">やめる</button></div>
+      <div class="rr-msg"></div>`);
+    const input = el.querySelector<HTMLInputElement>('input')!;
+    const msg = el.querySelector<HTMLElement>('.rr-msg')!;
+    el.querySelectorAll<HTMLButtonElement>('[data-c]').forEach((b) =>
+      b.addEventListener('click', () => {
+        color = Number(b.dataset.c);
+        el.querySelectorAll('[data-c]').forEach((x) => x.classList.toggle('on', x === b));
+      }),
+    );
+    const ok = el.querySelector<HTMLButtonElement>('[data-a=ok]')!;
+    const submit = async () => {
+      ok.disabled = true;
+      msg.style.color = '#ffd58a';
+      msg.textContent = '登録中…';
+      try {
+        const err = await registerName(p, input.value, color);
+        if (err) {
+          msg.style.color = '#ff8a8a';
+          msg.textContent = err;
+        } else o.onDone();
+      } catch (e) {
+        msg.style.color = '#ff8a8a';
+        msg.textContent = e instanceof NetworkError ? '通信できませんでした。もう一度ためしてください' : '登録できませんでした';
+      }
+      ok.disabled = false;
+    };
+    ok.addEventListener('click', submit);
+    input.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && submit());
+    this.on(el, '[data-a=cancel]', o.onCancel);
+    if (!online) {
+      ok.disabled = true;
+      msg.textContent = 'オンラインランキングは設定されていません';
+    }
+  }
+
+  // ───────── 引き継ぎコード ─────────
+  transfer(o: { player: Player; onDone: () => void }) {
+    const p = o.player;
+    const code = transferCode(p);
+    const el = this.show(`
+      <h2>引き継ぎコード</h2>
+      <div class="rr-sub">機種変更やブラウザを変えたときに、別の端末で入力すると同じプレイヤーとして続けられます。人に見せないでください</div>
+      <div style="font:700 15px ui-monospace,Menlo,monospace;margin:8px 0;word-break:break-all;user-select:all;-webkit-user-select:all">${p.name ? code : '（名前を登録すると使えます）'}</div>
+      ${p.name ? '<button class="rr-btn" data-a="copy">コピー</button>' : ''}
+      <div style="margin-top:12px;font-weight:700">別の端末のコードを入力</div>
+      <input class="rr-input" placeholder="XXXX-XXXX-…" autocapitalize="characters" autocomplete="off" />
+      <div class="rr-btns"><button class="rr-btn" data-a="apply">引き継ぐ</button><button class="rr-btn main" data-a="back">もどる</button></div>
+      <div class="rr-msg"></div>`);
+    const msg = el.querySelector<HTMLElement>('.rr-msg')!;
+    this.on(el, '[data-a=copy]', () => {
+      void navigator.clipboard?.writeText(code).then(() => (msg.textContent = 'コピーしました'));
+    });
+    this.on(el, '[data-a=apply]', async () => {
+      const v = el.querySelector<HTMLInputElement>('input')!.value;
+      msg.style.color = '#ffd58a';
+      msg.textContent = '確認中…';
+      try {
+        const err = await applyTransferCode(p, v);
+        msg.style.color = err ? '#ff8a8a' : '#9fe39f';
+        msg.textContent = err ?? `「${p.name}」として引き継ぎました`;
+      } catch (e) {
+        msg.style.color = '#ff8a8a';
+        msg.textContent = e instanceof NetworkError ? '通信できませんでした' : '引き継ぎできませんでした';
+      }
+    });
+    this.on(el, '[data-a=back]', o.onDone);
+  }
+}

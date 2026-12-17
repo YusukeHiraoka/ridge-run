@@ -22,6 +22,8 @@ export class Camera {
   viewY = 0;
   angle = 0;
   viewHeight = T.camViewHeight;
+  /** 画面の横÷縦。縦画面でも横に十分見えるようにする */
+  aspect = 16 / 9;
 
   snap(x: number, y: number) {
     this.x = x;
@@ -41,7 +43,9 @@ export class Camera {
   update(dt: number, bx: number, by: number, bvx: number, bvy: number, groundY: number) {
     this.time += dt;
     // 進む方向の先を多めに見せる
-    const lookTarget = Math.max(-7, Math.min(9, bvx * T.camLookAhead));
+    // 先読みは画面の横幅の3割まで（縦画面でバイクが画面の外に出ないように）
+    const halfW = (this.viewHeight * this.aspect) / 2;
+    const lookTarget = Math.max(-Math.min(7, halfW * 0.6), Math.min(Math.min(9, halfW * 0.6), bvx * T.camLookAhead));
     this.look += (lookTarget - this.look) * Math.min(1, dt * 1.5);
     const speed = Math.hypot(bvx, bvy);
     this.speedZoom += (Math.min(1, speed / 28) - this.speedZoom) * Math.min(1, dt * 1.2);
@@ -69,7 +73,8 @@ export class Camera {
     this.viewX = this.x + T.shakeMaxOffset * shake * noise(f, 1.3);
     this.viewY = this.y + T.shakeMaxOffset * shake * noise(f, 7.1);
     this.angle = T.shakeMaxAngle * shake * noise(f, 3.7);
-    const base = Math.max(T.camViewHeight * (1 + T.camZoomOut * this.speedZoom), this.above * 1.5 + 5);
+    let base = Math.max(T.camViewHeight * (1 + T.camZoomOut * this.speedZoom), this.above * 1.5 + 5);
+    base = Math.max(base, 15 / this.aspect); // 縦画面でも横に15mは見せる
     this.viewHeight = base * (1 + this.punch * Math.min(1, T.shakeScale));
   }
 }
