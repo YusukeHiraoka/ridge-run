@@ -35,14 +35,18 @@ create table if not exists public.times (
 create index if not exists times_course_time on public.times (course_id, time_ms);
 
 -- コースごとの「ありえないタイム」の下限（これより速いタイムは受け付けない）。行がないコースは30秒
+-- コースID にはバージョンが入る（ridge-trial-v2）。地形を変えたら新しいIDの行を足し、古いIDは active = false にする
 create table if not exists public.course_limits (
   course_id text primary key,
-  min_ms integer not null
+  min_ms integer not null,
+  active boolean not null default true -- false：古いバージョン（送信を断り、総合ランキングに数えない）
 );
-insert into public.course_limits (course_id, min_ms) values
-  ('ridge-trial', 50000),
-  ('ridge-trial-2', 80000)
-on conflict (course_id) do update set min_ms = excluded.min_ms;
+alter table public.course_limits add column if not exists active boolean not null default true;
+insert into public.course_limits (course_id, min_ms, active) values
+  ('ridge-trial', 50000, false),
+  ('ridge-trial-2', 80000, false),
+  ('ridge-trial-v2', 80000, true)
+on conflict (course_id) do update set min_ms = excluded.min_ms, active = excluded.active;
 
 -- ───────── 読み取りの権限（RLS） ─────────
 
@@ -73,7 +77,7 @@ select
 from public.times t
 join public.players p on p.id = t.player_id;
 
--- 総合：走ったコース数が多い順 → 全コースのベストの合計が短い順
+-- 総合：走ったコース数が多い順 → 今のバージョンの全コースのベストの合計が短い順
 create or replace view public.overall_ranking with (security_invoker = true) as
 select
   rank() over (order by count(*) desc, sum(t.time_ms)) as rank,
@@ -85,6 +89,7 @@ select
   max(t.created_at) as created_at
 from public.times t
 join public.players p on p.id = t.player_id
+join public.course_limits l on l.course_id = t.course_id and l.active
 group by p.id, p.name, p.color;
 
 grant select on public.course_ranking, public.overall_ranking to anon, authenticated;
@@ -155,10 +160,12 @@ create or replace function public.submit_time(
 ) returns json language plpgsql security definer set search_path = public, extensions as $$
 declare
   lim int;
+  act boolean;
   best int;
 begin
   if not public.rr_check(p_id, p_secret) then return json_build_object('ok', false, 'error', 'auth'); end if;
-  select min_ms into lim from public.course_limits where course_id = p_course;
+  select min_ms, active into lim, act from public.course_limits where course_id = p_course;
+  if act = false then return json_build_object('ok', false, 'error', 'old_course'); end if;
   if p_time_ms is null or p_time_ms < coalesce(lim, 30000) or p_time_ms > 3600000 then
     return json_build_object('ok', false, 'error', 'bad_time');
   end if;

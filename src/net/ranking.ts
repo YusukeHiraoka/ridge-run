@@ -57,7 +57,11 @@ export async function submit(p: Player, s: Submission): Promise<SubmitResult> {
       p_bike: s.bike,
       p_ghost: s.ghost,
     });
-    if (!a.ok) return { status: 'error', message: a.error === 'bad_time' ? 'このタイムは受け付けられません' : '送信できませんでした' };
+    if (!a.ok) {
+      const message =
+        a.error === 'bad_time' ? 'このタイムは受け付けられません' : a.error === 'old_course' ? 'コースが新しくなりました。ページを再読み込みしてください' : '送信できませんでした';
+      return { status: 'error', message };
+    }
     const me = await myRow(s.course, p.id).catch(() => null);
     return { status: 'sent', rank: me?.rank ?? null, improved: !!a.improved };
   } catch (e) {

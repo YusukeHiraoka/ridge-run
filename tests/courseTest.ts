@@ -11,7 +11,8 @@
 // 調整用: ONLY=<障害物id> で1つだけ走らせる。NAIVE=1 で押しっぱなし、TECH='{"speed":8}' でコツの値を上書き、TRACE=1 で経過を表示
 
 import { Game, STEP } from '../src/game/game';
-import { testCourse, type Obstacle } from '../src/data/courses/test';
+import { testCourse, courseId, type Obstacle } from '../src/data/courses/test';
+import { pruneOldVersions, resetLocalRecords } from '../src/game/localData';
 import type { BikeInput } from '../src/physics/bike';
 import { T } from '../src/config/tuning';
 import { judgeAir, scoreAir } from '../src/game/tricks';
@@ -496,6 +497,59 @@ course.obstacles.forEach((o, i) => {
     g.respawn(o.at);
     row(`チェックポイント ${i + 1}（${o.name}）から再開して3秒`, drift(g, () => g.step(none), 3));
   });
+}
+
+
+// ───────── 8. コースのバージョンと端末の記録 ─────────
+{
+  console.log('\n## 8. コースのバージョンと端末の記録（古いバージョンの記録を使わないか・リセット）');
+  /** localStorage の代わり（メモリだけ） */
+  const mem = () => {
+    const m = new Map<string, string>();
+    return {
+      get length() { return m.size; },
+      key: (i: number) => [...m.keys()][i] ?? null,
+      getItem: (k: string) => m.get(k) ?? null,
+      setItem: (k: string, v: string) => void m.set(k, v),
+      removeItem: (k: string) => void m.delete(k),
+      has: (k: string) => m.has(k),
+    };
+  };
+  const cur = course.id;
+  const old = courseId(course.baseId, course.version - 1);
+  const fill = () => {
+    const st = mem();
+    for (const id of [cur, old, 'ridge-trial-2', 'ridge-trial']) {
+      st.setItem(`ridgerun.best.${id}`, JSON.stringify({ v: 1, time: 99, splits: [], ghost: '' }));
+      st.setItem(`ridgerun.records.${id}`, '[]');
+    }
+    st.setItem('ridgerun.pending', JSON.stringify([{ course: cur }, { course: old }]));
+    st.setItem('ridgerun.player', '{"name":"テスト"}');
+    st.setItem('ridgerun.signsSeen', '[]');
+    return st;
+  };
+  const checks: [string, boolean][] = [];
+  checks.push([`コースID にバージョンが入っている（${cur}）`, cur === `${course.baseId}-v${course.version}`]);
+  const st = fill();
+  pruneOldVersions([cur], st);
+  const pend = JSON.parse(st.getItem('ridgerun.pending') ?? '[]');
+  checks.push(['起動時に古いバージョンの自己ベスト・ゴースト・記録一覧が消える', ['ridgerun.best.', 'ridgerun.records.'].every((p) => [old, 'ridge-trial-2', 'ridge-trial'].every((id) => !st.has(p + id)))]);
+  checks.push(['今のバージョンの記録は残る', st.has(`ridgerun.best.${cur}`) && st.has(`ridgerun.records.${cur}`)]);
+  checks.push(['送信待ちからも古いバージョンの分だけ外れる', pend.length === 1 && pend[0].course === cur]);
+  checks.push(['プレイヤー情報・看板の既読は残る', st.has('ridgerun.player') && st.has('ridgerun.signsSeen')]);
+  // 消し忘れがあっても、Race は今のバージョンのキーしか読まない
+  const st2 = mem();
+  st2.setItem(`ridgerun.best.${old}`, JSON.stringify({ v: 1, time: 50, splits: [], ghost: '' }));
+  checks.push(['自己ベストは今のバージョンのものしか読まない', new Race(new Game(course), st2).best === null]);
+  const st3 = fill();
+  resetLocalRecords(st3);
+  checks.push(['「この端末の記録をリセット」で記録・ゴースト・送信待ちが全部消える', st3.length === 2]);
+  checks.push(['リセットしてもプレイヤー情報（引き継ぎ）は残る', st3.has('ridgerun.player') && st3.has('ridgerun.signsSeen')]);
+  console.log('| 確認 | 結果 |\n|---|---|');
+  for (const [name, ok] of checks) {
+    if (!ok) failed++;
+    console.log(`| ${name} | ${ok ? 'OK' : '**NG**'} |`);
+  }
 }
 
 console.log(failed ? `\n**NG：${failed}件**` : '\n**すべてOK**');

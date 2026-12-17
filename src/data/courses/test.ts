@@ -6,8 +6,15 @@ import { makeRng } from '../../game/rng';
 
 export type Surface = 'hard' | 'mud' | 'water';
 
+/** コースID：元のID＋バージョン（例：ridge-trial-v2）。地形を変えたらバージョンを上げる */
+export const courseId = (baseId: string, version: number) => `${baseId}-v${version}`;
+
 export interface CourseData {
-  id: string; // 自己ベストの保存に使う
+  /** バージョンつきのコースID。自己ベスト・記録・ランキングはこの単位で分かれる */
+  id: string;
+  baseId: string;
+  /** 地形を変えたら上げる（古いバージョンの記録は使わない） */
+  version: number;
   name: string;
   /** メダルのタイム（秒）。これ以内なら獲得 */
   medals: { gold: number; silver: number; bronze: number };
@@ -314,8 +321,10 @@ function build(): CourseData {
   for (const w of water) w.level = pointY(pts, w.from) - 0.15;
 
   return {
-    // 丸太ゾーン・ロックガーデン・大ジャンプを足して長くなったので、前の記録と混ざらないよう id を変えた
-    id: 'ridge-trial-2',
+    // v1：最初の9障害物。v2：丸太ゾーン・ロックガーデン・大ジャンプを足した（地形を変えたら上げる）
+    id: courseId('ridge-trial', 2),
+    baseId: 'ridge-trial',
+    version: 2,
     name: '尾根の試練',
     // 正しい操作（ノークラッシュ）が約118秒。金は少しのミスなら届くくらい
     medals: { gold: 130, silver: 150, bronze: 180 },

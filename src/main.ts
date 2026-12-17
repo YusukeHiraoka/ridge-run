@@ -12,6 +12,7 @@ import { Input } from './ui/input';
 import { DebugPanel } from './ui/debugPanel';
 import { Race, ghostToBase64 } from './game/race';
 import { addRecord, type RunRecord } from './game/records';
+import { pruneOldVersions, resetLocalRecords } from './game/localData';
 import { drawRaceHud, readSafeArea } from './render/hud';
 import { Screens } from './ui/screens';
 import { loadPlayer } from './net/player';
@@ -38,6 +39,8 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
+// 地形を変えてバージョンが上がったコースの古い記録は、自己ベストを読む前に片づける
+pruneOldVersions([testCourse.id]);
 const game = new Game(testCourse);
 const race = new Race(game);
 const tricks = new TrickTexts();
@@ -82,6 +85,16 @@ function showTitle() {
     onTransfer: () => {
       screen = 'other';
       screens.transfer({ player, onDone: showTitle });
+    },
+    onSettings: () => {
+      screen = 'other';
+      screens.settings({
+        onReset: () => {
+          resetLocalRecords();
+          race.best = null; // 読み込み済みの自己ベストとゴーストも消す
+        },
+        onBack: showTitle,
+      });
     },
   });
 }

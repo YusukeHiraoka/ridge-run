@@ -95,7 +95,16 @@ export class Screens {
   }
 
   // ───────── タイトル ─────────
-  title(o: { course: string; best: number | null; player: Player; onStart: () => void; onRanking: () => void; onName: () => void; onTransfer: () => void }) {
+  title(o: {
+    course: string;
+    best: number | null;
+    player: Player;
+    onStart: () => void;
+    onRanking: () => void;
+    onName: () => void;
+    onTransfer: () => void;
+    onSettings: () => void;
+  }) {
     const p = o.player;
     const el = this.show(`
       <p class="rr-logo">RIDGE RUN</p>
@@ -108,13 +117,47 @@ export class Screens {
         <button class="rr-btn" data-a="rank">ランキング</button>
         <button class="rr-btn" data-a="name">${p.name ? '名前・色を変える' : 'プレイヤー名を登録'}</button>
         <button class="rr-btn" data-a="transfer">引き継ぎコード</button>
+        <button class="rr-btn" data-a="settings">設定</button>
       </div>
       ${'ontouchstart' in window ? '' : '<div class="rr-sub" style="margin-top:8px">キーボード：→ アクセル ／ ← ブレーキ ／ ↑↓ 体重移動 ／ T チェックポイントに戻る ／ R 最初から</div>'}`);
     this.on(el, '[data-a=start]', o.onStart);
     this.on(el, '[data-a=rank]', o.onRanking);
     this.on(el, '[data-a=name]', o.onName);
     this.on(el, '[data-a=transfer]', o.onTransfer);
+    this.on(el, '[data-a=settings]', o.onSettings);
     el.querySelector<HTMLElement>('[data-a=start]')?.focus();
+  }
+
+  // ───────── 設定 ─────────
+  settings(o: { onReset: () => void; onBack: () => void; done?: boolean }) {
+    const el = this.show(`
+      <h2>設定</h2>
+      <div class="rr-sub">この端末の記録をリセット：自己ベスト・ゴースト・記録一覧・送信待ちのタイムを消します。<br>プレイヤー名・色・引き継ぎコードと、オンラインのランキングは消えません</div>
+      ${o.done ? '<div class="rr-msg ok">この端末の記録をリセットしました</div>' : ''}
+      <div class="rr-btns">
+        <button class="rr-btn" data-a="reset" style="background:#a8323a">この端末の記録をリセット</button>
+        <button class="rr-btn main" data-a="back">もどる</button>
+      </div>`);
+    this.on(el, '[data-a=back]', o.onBack);
+    this.on(el, '[data-a=reset]', () => this.confirmReset(o));
+    el.querySelector<HTMLElement>('[data-a=back]')?.focus();
+  }
+
+  /** 本当に消すか確かめる（元に戻せないので、初期の選択は「やめる」） */
+  private confirmReset(o: { onReset: () => void; onBack: () => void }) {
+    const el = this.show(`
+      <h2>本当にリセットしますか？</h2>
+      <div class="rr-sub">この端末の自己ベスト・ゴースト・記録一覧が消えます。元に戻せません</div>
+      <div class="rr-btns">
+        <button class="rr-btn" data-a="yes" style="background:#a8323a">リセットする</button>
+        <button class="rr-btn main" data-a="no">やめる</button>
+      </div>`);
+    this.on(el, '[data-a=yes]', () => {
+      o.onReset();
+      this.settings({ ...o, done: true });
+    });
+    this.on(el, '[data-a=no]', () => this.settings(o));
+    el.querySelector<HTMLElement>('[data-a=no]')?.focus();
   }
 
   // ───────── リザルト ─────────
