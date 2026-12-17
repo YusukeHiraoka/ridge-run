@@ -18,3 +18,19 @@ export function judgeAir(e: { time: number; dist: number; rot: number; clean: bo
   if (e.clean) return { word: 'PERFECT LANDING!', rank: 'perfect' };
   return { word: 'NICE!', rank: 'nice' };
 }
+
+/**
+ * ジャンプのスコア（コンボ倍率を掛ける前）。
+ * 言葉ごとの基本点＋大ジャンプは飛距離と高さで加点＋回転は1回転ごとに倍々
+ */
+export function scoreAir(e: { time: number; dist: number; height: number; rot: number; clean: boolean; strength: number }, word: string): number {
+  const turns = Math.round(Math.abs(e.rot) / (Math.PI * 2));
+  const huge = e.time >= T.trickHugeAir || e.dist >= T.trickHugeDist;
+  const big = huge || e.time >= T.trickBigAir || e.dist >= T.trickBigDist;
+  let p = 0;
+  if (big) p += (huge ? T.scoreHugeAir : T.scoreBigAir) + Math.max(0, e.dist) * T.scorePerMeter + Math.max(0, e.height) * T.scorePerHeight;
+  else p += word === 'NICE!' ? T.scoreNice : 0;
+  if (e.clean) p += T.scorePerfect; // きれいな着地はいつでも加点
+  if (word.includes('FLIP')) p += T.scoreFlip * 2 ** (Math.max(1, turns) - 1);
+  return Math.round(p / 10) * 10;
+}

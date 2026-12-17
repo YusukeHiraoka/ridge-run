@@ -100,7 +100,15 @@ export const T = {
   trickBigDist: 12, // または飛距離がこれ以上 (m)
   trickHugeAir: 1.5, // 滞空がこれ以上で HUGE AIR! (秒)
   trickHugeDist: 18, // または飛距離がこれ以上 (m)
-  comboWindow: 8, // 前の成功からこの秒数以内ならコンボを続ける
+  // ── スコア ──
+  scoreNice: 100, // NICE!
+  scorePerfect: 300, // PERFECT LANDING!（きれいな着地）
+  scoreBigAir: 500, // BIG AIR!（＋飛距離・高さに応じて加点）
+  scoreHugeAir: 1000, // HUGE AIR!
+  scorePerMeter: 25, // 大ジャンプの飛距離 1m ごとの加点
+  scorePerHeight: 60, // 大ジャンプの高さ 1m ごとの加点
+  scoreFlip: 2000, // 1回転。2回転で2倍、3回転で4倍…
+  comboMax: 10, // コンボ倍率の上限
 
   // ── 大会の雰囲気 ──
   crowdAmount: 1.0, // 観客の人数（0〜1の割合）。重いと自動で減る
@@ -262,7 +270,14 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['trickBigDist', 'BIG AIR の飛距離 (m)', 4, 30, 0.5],
       ['trickHugeAir', 'HUGE AIR の滞空 (秒)', 0.8, 3, 0.05],
       ['trickHugeDist', 'HUGE AIR の飛距離 (m)', 8, 40, 0.5],
-      ['comboWindow', 'コンボが続く時間 (秒)', 2, 20, 0.5],
+      ['scoreNice', 'スコア：NICE', 0, 1000, 10],
+      ['scorePerfect', 'スコア：PERFECT LANDING', 0, 2000, 10],
+      ['scoreBigAir', 'スコア：BIG AIR', 0, 5000, 50],
+      ['scoreHugeAir', 'スコア：HUGE AIR', 0, 10000, 50],
+      ['scorePerMeter', 'スコア：飛距離1mごと', 0, 200, 5],
+      ['scorePerHeight', 'スコア：高さ1mごと', 0, 500, 5],
+      ['scoreFlip', 'スコア：1回転', 0, 20000, 100],
+      ['comboMax', 'コンボ倍率の上限', 1, 30, 1],
     ],
   },
   {

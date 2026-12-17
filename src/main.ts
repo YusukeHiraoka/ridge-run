@@ -16,7 +16,8 @@ import { drawRaceHud, readSafeArea } from './render/hud';
 import { Screens } from './ui/screens';
 import { loadPlayer } from './net/player';
 import { submit, flushPending } from './net/ranking';
-import { judgeAir } from './game/tricks';
+import { judgeAir, scoreAir } from './game/tricks';
+import { ScoreHud } from './render/scoreHud';
 import { TrickTexts, bakeWord, rankLevel, type TrickRank } from './render/trickText';
 import { GhostView } from './render/ghost';
 
@@ -53,7 +54,6 @@ const fwRng = makeRng(31);
 const debug = new URLSearchParams(location.search).get('debug') === '1' ? new DebugPanel() : null;
 let paused = false;
 // 調整・確認用：?debug=1 のときだけコンソールから触れるようにする
-if (debug) Object.assign(window, { __rr: { game, race, tricks } });
 // ── 画面（タイトル・リザルト・ランキング…） ──
 const screens = new Screens();
 const player = loadPlayer();
@@ -102,7 +102,7 @@ function showResult() {
     newBest: r.newBest,
     prevBest: r.prevBest,
     crashes: race.crashes,
-    score,
+    score: scoreHud.total,
     localRank: lastLocalRank,
     medals: course.medals,
     onRetry: () => {
@@ -137,7 +137,7 @@ async function sendResult(setMsg: (m: string, ok?: boolean) => void, btn: HTMLBu
   const res = await submit(player, {
     course: course.id,
     timeMs: Math.round(r.time * 1000),
-    score,
+    score: scoreHud.total,
     bike: BIKE,
     ghost: race.lastGhost ? ghostToBase64(race.lastGhost) : null,
   });
@@ -160,7 +160,7 @@ input.onRestart = () => {
   if (!screen) restart();
 };
 function restart() {
-  score = 0;
+  scoreHud.reset();
   race.restart();
   rider.snap();
   ghostView.reset();
@@ -238,8 +238,19 @@ function lavish() {
 }
 
 // ── 着地・トリックの文字 ──
+/** 連続で成功した回数（着地の乱れ・クラッシュで切れる）。スコアの倍率になる */
 let combo = 0;
-let lastTrick = -99;
+/** バイクの画面上の位置（加点の数字を飛ばす出発点） */
+let bikeScreen = [0, 0];
+const RANK_COLOR: Record<TrickRank, string> = {
+  nice: '#bfeaff',
+  gate: '#9cf2a8',
+  count: '#ffffff',
+  big: '#ffc21a',
+  perfect: '#ffe066',
+  flip: '#ff7ad9',
+  hype: '#ff9a1f',
+};
 /** 画面の大きさの基準（スマホ横画面の高さ約400pxを1とする） */
 const hudScale = () => H / 400;
 function trick(word: string, rank: TrickRank, sub = '') {
@@ -251,7 +262,8 @@ function trick(word: string, rank: TrickRank, sub = '') {
 let split: { index: number; time: number; diff: number | null; age: number } | null = null;
 let resultDelay = 0;
 /** スコア（ジャンプの質でポイント） */
-let score = 0;
+const scoreHud = new ScoreHud();
+if (debug) Object.assign(window, { __rr: { game, race, tricks, scoreHud } });
 
 function handleRaceEvents() {
   for (const e of race.events) {
@@ -270,7 +282,7 @@ function handleRaceEvents() {
       case 'finish': {
         resultDelay = 1.6;
         const r = race.result!;
-        lastRecord = { time: r.time, date: new Date().toISOString(), course: course.id, bike: BIKE, score, crashes: race.crashes };
+        lastRecord = { time: r.time, date: new Date().toISOString(), course: course.id, bike: BIKE, score: scoreHud.total, crashes: race.crashes };
         lastLocalRank = addRecord(lastRecord);
         break;
       }
@@ -301,9 +313,11 @@ function handleEvents() {
       case 'air': {
         const j = judgeAir(e);
         if (!j) break;
-        combo = game.time - lastTrick <= T.comboWindow ? combo + 1 : 1;
-        lastTrick = game.time;
-        trick(j.word, j.rank, combo >= 2 ? `COMBO x${combo}` : '');
+        combo++;
+        const mult = Math.min(combo, T.comboMax);
+        trick(j.word, j.rank, combo >= 2 ? `COMBO x${mult}` : '');
+        // ゴールしたあとやカウントダウン中は点にしない
+        if (race.state === 'racing') scoreHud.add(scoreAir(e, j.word) * mult, bikeScreen[0], bikeScreen[1], dpr, RANK_COLOR[j.rank], mult >= 2 ? ` x${mult}` : '');
         break;
       }
       case 'gate': {
@@ -325,6 +339,7 @@ function handleEvents() {
         // 転ばないが、グラッと揺れてよろける（文字演出は出さない）
         cam.addTrauma(0.45);
         rider.stagger();
+        combo = 0; // 着地に失敗したらコンボが切れる
         audio.bottom(3);
         break;
       case 'crash':
@@ -458,6 +473,8 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
   if (screen !== 'title') drawHud(dt);
   // バイクの少し上・少し後ろに出して、進む方向の視界をふさがない
   const [tx, ty] = toScreen(pose.cx - 0.8, pose.cy + 2.9);
+  bikeScreen = toScreen(pose.cx, pose.cy + 1.2);
+  if (screen !== 'title') scoreHud.draw(ctx, paused ? 0 : dt, W, H, dpr, safe);
   tricks.draw(ctx, paused ? 0 : dt, tx, ty, W, H);
 }
 

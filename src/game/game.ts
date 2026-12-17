@@ -155,6 +155,7 @@ export class Game {
     const dir = this.pitch() >= 0 ? -1 : 1;
     b.chassis.applyAngularImpulse(dir * b.chassis.getInertia() * 1.2);
     this.events.push({ type: 'stumble', reason });
+    this.air = null; // 乱れた着地のジャンプは点にしない
   }
 
   private crash(reason: string) {

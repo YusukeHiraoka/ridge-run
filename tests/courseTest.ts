@@ -14,7 +14,7 @@ import { Game, STEP } from '../src/game/game';
 import { testCourse, type Obstacle } from '../src/data/courses/test';
 import type { BikeInput } from '../src/physics/bike';
 import { T } from '../src/config/tuning';
-import { judgeAir } from '../src/game/tricks';
+import { judgeAir, scoreAir } from '../src/game/tricks';
 import { Race } from '../src/game/race';
 
 const course = testCourse;
@@ -296,7 +296,17 @@ course.obstacles.forEach((o, i) => {
     ['DOUBLE BACKFLIP!', { ...base, rot: Math.PI * 4.1 }],
   ];
   const bad = cases.filter(([w, e]) => a(e) !== w);
-  console.log(`\n## 4. 文字演出の言葉\n\n- ${bad.length ? `**${bad.length}件まちがい（NG）**: ` + bad.map(([w, e]) => `${w}→${a(e)}`).join(', ') : `${cases.length}件すべて正しい`}`);
+  // スコア：基本点・きれいな着地・大ジャンプの加点・回転の倍々
+  const sc = (e: Parameters<typeof judgeAir>[0] & { height?: number }) => scoreAir({ height: 0, ...e }, a(e) ?? '');
+  const scoreCases: [string, number, number][] = [
+    ['NICE', sc(base), T.scoreNice],
+    ['PERFECT', sc({ ...base, clean: true }), T.scorePerfect],
+    ['BIG AIR（10m・高さ2m）', sc({ ...base, time: 1.2, dist: 10, height: 2 }), T.scoreBigAir + 10 * T.scorePerMeter + 2 * T.scorePerHeight],
+    ['2回転は1回転より scoreFlip 分多い', sc({ ...base, rot: Math.PI * 4 }) - sc({ ...base, rot: Math.PI * 2 }), T.scoreFlip],
+    ['3回転は2回転より 2×scoreFlip 多い', sc({ ...base, rot: Math.PI * 6 }) - sc({ ...base, rot: Math.PI * 4 }), T.scoreFlip * 2],
+  ];
+  for (const [name, got, want] of scoreCases) if (got !== want) bad.push([`スコア ${name}: ${got}（期待 ${want}）`, base]);
+  console.log(`\n## 4. 文字演出の言葉とスコア\n\n- ${bad.length ? `**${bad.length}件まちがい（NG）**: ` + bad.map(([w, e]) => `${w}→${a(e)}`).join(', ') : `${cases.length + scoreCases.length}件すべて正しい`}`);
   failed += bad.length;
 }
 
