@@ -10,6 +10,17 @@ export interface CourseData {
   water: { from: number; to: number; level: number }[]; // 水面の高さ
   start: number;
   finish: number;
+  /** ゲート（アーチ）。通過すると花火が上がる */
+  gates: Gate[];
+  /** 旗を振るコース員の位置 */
+  marshals: number[];
+}
+
+export interface Gate {
+  x: number;
+  kind: 'start' | 'finish' | 'jump';
+  title: string; // 架空の大会名・スポンサー名
+  sub: string;
 }
 
 function build(): CourseData {
@@ -44,6 +55,7 @@ function build(): CourseData {
   flat(10);
   bumps(8, 5, 0.3); // コブ（サスの動きを感じる用）
   flat(16);
+  const jump1 = x;
   kicker(9, 1.8); // ジャンプ台
   seg(1.2, (t) => -1.8 * t, 0.3); // リップ裏
   flat(6); // 穴
@@ -62,6 +74,7 @@ function build(): CourseData {
   ease(3, 0.7);
   const w1to = x;
   flat(18);
+  const jump2 = x;
   // テーブルトップ：飛び越せれば下り斜面に、届かなければ平らな上に落ちる
   kicker(10, 3.6);
   flat(20);
@@ -83,6 +96,7 @@ function build(): CourseData {
   const w2to = x;
   flat(14);
   // 最後のジャンプ（下りへ）
+  const jump3 = x;
   kicker(8, 2.6);
   seg(1.2, (t) => -1.0 * t, 0.3);
   ease(16, -1.6);
@@ -105,6 +119,14 @@ function build(): CourseData {
     ],
     start: 0,
     finish,
+    gates: [
+      { x: 4, kind: 'start', title: 'RIDGE CUP 2026', sub: 'ROUND 1 · START' },
+      { x: jump1 - 1.5, kind: 'jump', title: 'KORU ENERGY', sub: 'BIG AIR ZONE' },
+      { x: jump2 - 1.5, kind: 'jump', title: 'MOGURA TIRES', sub: 'TABLE TOP' },
+      { x: jump3 - 1.5, kind: 'jump', title: 'SORANE OIL', sub: 'FINAL JUMP' },
+      { x: finish, kind: 'finish', title: 'FINISH', sub: 'RIDGE CUP 2026' },
+    ],
+    marshals: [jump1 - 5, mudFrom + 4, jump2 - 6, w2 - 4, jump3 - 5],
   };
 }
 

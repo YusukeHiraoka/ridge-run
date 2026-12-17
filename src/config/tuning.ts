@@ -33,6 +33,15 @@ export const T = {
   riderSquatGain: 0.012, // 衝撃でライダーが膝・肘を曲げる量
   riderSquatHz: 4.0,
 
+  // ── ライダー（立ち乗りの姿勢。足はステップ、手はグリップに固定） ──
+  riderStandHeight: 0.78, // ステップから腰までの高さ (m)
+  riderHipBack: -0.08, // 腰の前後位置（ステップ基準、-が後ろ）(m)
+  riderKneeAbsorb: 0.24, // 沈み込みで腰が下がる量 (m)
+  riderLeanRange: 0.26, // 体重移動で腰が前後に動く幅 (m)
+  riderTorsoBase: 0.55, // 上半身の基本の前傾 (rad)
+  riderTorsoLean: 0.35, // 体重移動で上半身が傾く量 (rad)
+  riderSmooth: 12, // 体重移動のなめらかさ（大きいほど素早く追従）
+
   // ── 着地 ──
   landMedium: 6.5, // この速さ(m/s)以上で「中」
   landLarge: 10.5, // この速さ以上で「大」
@@ -42,8 +51,8 @@ export const T = {
   crashLandAngle: 65, // 「中」以上の着地でこれ以上ずれていたらクラッシュ (度)
 
   // ── カメラ ──
-  camViewHeight: 7, // 縦に見える範囲 (m)
-  camZoomOut: 0.5, // 最高速付近でのズームアウト量（割合）
+  camViewHeight: 9.5, // 縦に見える範囲 (m)。大きいほど広角
+  camZoomOut: 0.4, // 最高速付近でのズームアウト量（割合）
   camLookAhead: 0.45, // 進む方向の先を見る量（速度×秒）
   camFollowX: 9, // 横の追従の速さ
   camFollowY: 4.5, // 縦の追従の速さ（低いほど着地でカメラが沈む）
@@ -66,6 +75,13 @@ export const T = {
   mudAmount: 1.0,
   waterAmount: 1.0,
   landDustAmount: 1.0,
+
+  // ── 大会の雰囲気 ──
+  crowdAmount: 1.0, // 観客の人数（0〜1の割合）。重いと自動で減る
+  flagAmount: 1.0, // 旗の数（0〜1の割合）。重いと自動で減る
+  crowdFade: 0.45, // 観客を空の色に溶かす量
+  crowdReact: 9, // バイクがこの距離(m)まで近づくと観客が反応
+  fireworkAmount: 1.0, // 花火の粒の量
 
   // ── 路面 ──
   frictionHard: 1.1,
@@ -101,8 +117,20 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['frontTravel', 'フロントのストローク (m)', 0.1, 0.5, 0.01],
       ['rearTravel', 'リアのストローク (m)', 0.1, 0.5, 0.01],
       ['bottomOutBounce', '底づきの跳ね返り', 0, 1, 0.05],
-      ['riderSquatGain', 'ライダーの沈み込み', 0, 0.04, 0.001],
-      ['riderSquatHz', 'ライダーの戻りの速さ', 1, 10, 0.1],
+    ],
+  },
+  {
+    name: 'ライダー',
+    items: [
+      ['riderStandHeight', '立ち乗りの高さ (m)', 0.5, 0.88, 0.01],
+      ['riderHipBack', '腰の前後位置 (m)', -0.3, 0.15, 0.01],
+      ['riderKneeAbsorb', '膝の吸収量 (m)', 0, 0.45, 0.01],
+      ['riderSquatGain', '衝撃への反応', 0, 0.04, 0.001],
+      ['riderSquatHz', '沈んでから戻る速さ', 1, 10, 0.1],
+      ['riderLeanRange', '体重移動の幅 (m)', 0, 0.4, 0.01],
+      ['riderTorsoBase', '上半身の前傾 (rad)', 0, 1.1, 0.01],
+      ['riderTorsoLean', '体重移動での上半身の傾き', 0, 0.8, 0.01],
+      ['riderSmooth', '動きのなめらかさ', 2, 30, 0.5],
     ],
   },
   {
@@ -117,7 +145,7 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['traumaMedium', '着地「中」の揺れ', 0, 1, 0.01],
       ['traumaLarge', '着地「大」の揺れ', 0, 1, 0.01],
       ['zoomPunch', 'ズームパンチ', 0, 0.3, 0.01],
-      ['camViewHeight', '見える高さ (m)', 4, 20, 0.5],
+      ['camViewHeight', 'カメラの広さ（見える高さ m）', 4, 20, 0.5],
       ['camZoomOut', '速度でのズームアウト', 0, 1, 0.05],
       ['camLookAhead', '先読み', 0, 1.5, 0.05],
       ['camFollowX', '横の追従', 1, 20, 0.5],
@@ -179,6 +207,17 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['cleanLandAngle', 'きれいな着地の角度 (度)', 0, 45, 1],
       ['cleanLandBoost', 'きれいな着地の加速', 0, 5, 0.1],
       ['crashLandAngle', 'クラッシュする角度 (度)', 20, 120, 1],
+    ],
+  },
+  {
+    name: '大会の雰囲気',
+    items: [
+      ['crowdAmount', '観客の人数', 0, 1, 0.05],
+      ['flagAmount', '旗の数', 0, 1, 0.05],
+      ['crowdFade', '観客の薄さ', 0, 0.8, 0.02],
+      ['crowdReact', '観客が反応する距離 (m)', 0, 20, 0.5],
+      ['fireworkAmount', '花火の量', 0, 2, 0.05],
+      ['camViewHeight', 'カメラの広さ（見える高さ m）', 4, 20, 0.5],
     ],
   },
   {

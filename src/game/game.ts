@@ -14,7 +14,8 @@ export type GameEvent =
   | { type: 'clean' }
   | { type: 'bottom'; v: number }
   | { type: 'splash'; s: number }
-  | { type: 'crash' };
+  | { type: 'crash' }
+  | { type: 'gate'; index: number };
 
 interface WheelState {
   body: Body;
@@ -45,6 +46,11 @@ export class Game {
   slip = 0;
   rearSurface: Surface = 'hard';
   rearInWater = false;
+  /** 泥の汚れ (0〜1)。泥を走るとたまり、リスタートまで残る */
+  dirt = 0;
+  /** 通過済みのゲート（1回の走行で1度だけ花火を上げる） */
+  private gatesPassed = new Set<number>();
+  private lastX = 0;
 
   constructor(course: CourseData) {
     this.world = new World({ gravity: new Vec2(0, -T.gravity) });
@@ -93,6 +99,8 @@ export class Game {
     this.respawn(this.terrain.course.start);
     this.safe = [];
     this.particles.count = 0;
+    this.dirt = 0;
+    this.gatesPassed.clear();
   }
 
   private respawn(x: number) {
@@ -132,6 +140,7 @@ export class Game {
 
     this.detectLandings();
     this.emitParticles(dt);
+    this.detectGates();
     this.particles.update(dt, this.terrain);
 
     // クラッシュ → 0.8秒後に少し前の安全な位置から再開
@@ -183,6 +192,7 @@ export class Game {
         const surface = this.terrain.surfaceAt(p.x);
         this.events.push({ type: 'land', strength, impact, x: p.x, y: p.y - GEO.wheelR, surface });
         this.landingDust(p.x, p.y - GEO.wheelR, impact, surface);
+        if (surface === 'mud') this.dirt = Math.min(1, this.dirt + impact * 0.012);
 
         const diff = Math.abs(angleDiff(bike.chassis.getAngle(), slope)) * (180 / Math.PI);
         if (strength >= 1 && diff > T.crashLandAngle) this.crashRequested = true;
@@ -210,6 +220,17 @@ export class Game {
       }
       w.wasInWater = inWater;
     }
+  }
+
+  private detectGates() {
+    const x = this.bike.chassis.getPosition().x;
+    this.terrain.course.gates.forEach((g, i) => {
+      if (this.lastX < g.x && x >= g.x && !this.gatesPassed.has(i)) {
+        this.gatesPassed.add(i);
+        this.events.push({ type: 'gate', index: i });
+      }
+    });
+    this.lastX = x;
   }
 
   private recordSafe(dt: number) {
@@ -253,6 +274,7 @@ export class Game {
     const spin = Math.abs(wheelSpeed);
     const dir = wheelSpeed >= 0 ? -1 : 1; // タイヤが蹴り出す向き
     const speed = Math.abs(groundSpeed);
+    if (surface === 'mud' && !this.rearInWater) this.dirt = Math.min(1, this.dirt + dt * (0.004 + speed * 0.006 + this.slip * 0.004));
 
     // 発生量 ＝ 空転量 × 速度 × 路面ごとの係数
     let rate: number;

@@ -6,6 +6,8 @@ export class Input {
   private touch = { throttle: false, brake: false, fwd: false, back: false };
   onRestart = () => {};
   onPause = () => {};
+  /** タッチ端末か（縦画面の案内を出すかどうかに使う） */
+  readonly isTouch = 'ontouchstart' in window || matchMedia('(pointer: coarse)').matches;
 
   constructor() {
     window.addEventListener('keydown', (e) => {
@@ -18,8 +20,7 @@ export class Input {
     window.addEventListener('blur', () => this.keys.clear());
     window.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    const isTouch = 'ontouchstart' in window || matchMedia('(pointer: coarse)').matches;
-    if (isTouch) this.buildTouchUI();
+    if (this.isTouch) this.buildTouchUI();
   }
 
   read(): BikeInput {

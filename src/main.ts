@@ -2,7 +2,11 @@ import { T } from './config/tuning';
 import { Game, STEP } from './game/game';
 import { testCourse } from './data/courses/test';
 import { Camera } from './render/camera';
-import { drawBackground, drawBike, drawFinish, drawTerrain, drawWater, type BikePose } from './render/draw';
+import { drawBackground, drawBike, drawTerrain, drawWater, type BikePose } from './render/draw';
+import { Rider } from './render/rider';
+import { CourseDecor } from './render/course';
+import { Fireworks } from './render/fireworks';
+import { makeRng } from './game/rng';
 import { AudioSystem } from './audio/sfx';
 import { Input } from './ui/input';
 import { DebugPanel } from './ui/debugPanel';
@@ -26,10 +30,19 @@ const game = new Game(testCourse);
 const cam = new Camera();
 const audio = new AudioSystem();
 const input = new Input();
+const rider = new Rider();
+const decor = new CourseDecor(game.terrain);
+const fireworks = new Fireworks();
+fireworks.onLaunch = () => audio.fireworkLaunch();
+fireworks.onBurst = (p) => audio.fireworkBoom(p);
+const fwRng = makeRng(31);
 const debug = new URLSearchParams(location.search).get('debug') === '1' ? new DebugPanel() : null;
 let paused = false;
 input.onRestart = () => {
   game.restart();
+  rider.snap();
+  fireworks.clear();
+  lastJumpGate = -99;
   snapshot(prev);
   snapshot(curr);
   cam.snap(curr[0], curr[1]);
@@ -57,12 +70,37 @@ cam.snap(curr[0], curr[1]);
 let toast = { text: '', time: 0 };
 const showToast = (text: string) => (toast = { text, time: 1.2 });
 
+// ── 花火 ──
+/** n 発を、バイクが約1.5秒後にいる位置のあたりの空に打ち上げる */
+function launchVolley(n: number, power: number) {
+  const t = game.terrain;
+  const x = game.bike.chassis.getPosition().x + Math.max(0, game.bike.chassis.getLinearVelocity().x) * 1.6;
+  for (let i = 0; i < n; i++) {
+    const fx = x + (i - (n - 1) / 2) * 2.6 + fwRng() * 1.5;
+    const gy = t.heightAt(fx) + 0.5;
+    // 画面の上のほう（カメラの見える範囲）で開くように高さを決める
+    const sky = cam.viewY + cam.viewHeight * (0.2 + fwRng() * 0.15);
+    fireworks.launch(fx, gy, Math.max(3, sky - gy), power, i * 0.22 + fwRng() * 0.1);
+  }
+}
+let lastJumpGate = -99; // ジャンプ台のゲートを通過した時刻
+let lavishDone = true;
+/** ゲート通過直後の大ジャンプ・きれいな着地で花火を豪華にする */
+function lavish() {
+  if (lavishDone || game.time - lastJumpGate > 4) return;
+  lavishDone = true;
+  launchVolley(5, 2.6);
+}
+
 function handleEvents() {
   for (const e of game.events) {
     switch (e.type) {
       case 'land': {
         cam.addTrauma([T.traumaSmall, T.traumaMedium, T.traumaLarge][e.strength]);
-        if (e.strength === 2) cam.kickZoom(T.zoomPunch);
+        if (e.strength === 2) {
+          cam.kickZoom(T.zoomPunch);
+          lavish();
+        }
         audio.land(Math.min(1, e.impact / (T.landLarge * 1.3)), e.surface);
         break;
       }
@@ -72,7 +110,17 @@ function handleEvents() {
         break;
       case 'clean':
         showToast('ナイス着地！');
+        lavish();
         break;
+      case 'gate': {
+        const g = game.terrain.course.gates[e.index];
+        if (g.kind === 'jump') {
+          lastJumpGate = game.time;
+          lavishDone = false;
+        }
+        launchVolley(g.kind === 'finish' ? 6 : g.kind === 'start' ? 2 : 3, g.kind === 'finish' ? 2 : 1);
+        break;
+      }
       case 'splash':
         cam.addTrauma(e.s * 0.25);
         audio.splash(e.s);
@@ -100,8 +148,11 @@ function frame(now: number) {
   fps += (1 / Math.max(dt, 1e-4) - fps) * 0.05;
   if (fps < 50) slowTime += dt;
   else slowTime = Math.max(0, slowTime - dt);
-  if (slowTime > 2 && T.particleMax > 250) {
-    T.particleMax = Math.round(T.particleMax * 0.8);
+  // 重いときは 観客 → 旗 → パーティクル の順に減らす（走りの手応えは最後まで守る）
+  if (slowTime > 2) {
+    if (T.crowdAmount > 0.3) T.crowdAmount = Math.round(T.crowdAmount * 70) / 100;
+    else if (T.flagAmount > 0.3) T.flagAmount = Math.round(T.flagAmount * 70) / 100;
+    else if (T.particleMax > 250) T.particleMax = Math.round(T.particleMax * 0.8);
     slowTime = 0;
   }
 
@@ -115,6 +166,7 @@ function frame(now: number) {
       acc -= STEP;
     }
     handleEvents();
+    fireworks.update(dt);
   }
   const alpha = paused ? 1 : acc / STEP;
   const L = (i: number) => prev[i] + (curr[i] - prev[i]) * alpha;
@@ -139,18 +191,20 @@ function frame(now: number) {
     audio.update(game.rearSurface, paused ? 0 : bike.speed, bike.rearContacts > 0, game.rearInWater, game.slip);
   }
 
-  render(pose, dt);
+  const joints = rider.update(paused ? 0 : dt, bike.lean, bike.squat);
+  render(pose, joints, dt);
 
   if (debug) {
     debug.setStats(
-      `fps ${fps.toFixed(0)}  粒 ${game.particles.count}/${T.particleMax}\n` +
+      `fps ${fps.toFixed(0)}  粒 ${game.particles.count}/${T.particleMax}  花火 ${fireworks.count}\n` +
+        `観客 ${Math.round(T.crowdAmount * 100)}%  旗 ${Math.round(T.flagAmount * 100)}%  泥 ${(game.dirt * 100).toFixed(0)}%\n` +
         `${(bike.speed * 3.6).toFixed(0)} km/h  ${bike.gear + 1}速  ${bike.rpm.toFixed(0)} rpm\n` +
         `サス 前 ${(bike.frontCompression * 100).toFixed(0)}cm 後 ${(bike.rearCompression * 100).toFixed(0)}cm  揺れ ${cam.trauma.toFixed(2)}`,
     );
   }
 }
 
-function render(pose: BikePose, dt: number) {
+function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number) {
   const ppm = H / cam.viewHeight;
   drawBackground(ctx, W, H, cam.viewX, cam.viewY, ppm);
 
@@ -165,13 +219,17 @@ function render(pose: BikePose, dt: number) {
   const maxX = cam.viewX + halfW;
   const t = game.time;
 
+  const bottom = cam.viewY - halfH - 2;
+  fireworks.draw(ctx, minX, maxX, t);
+  decor.drawBack(ctx, minX, maxX, bottom, t, pose.cx);
   drawWater(ctx, game.terrain, minX, maxX, t, false);
-  drawTerrain(ctx, game.terrain, minX, maxX, cam.viewY - halfH - 2, cam.viewY + halfH);
-  drawFinish(ctx, game.terrain);
+  drawTerrain(ctx, game.terrain, minX, maxX, bottom, cam.viewY + halfH);
+  decor.drawTrackside(ctx, minX, maxX, t, pose.cx);
   game.particles.draw(ctx, 0, minX, maxX);
-  drawBike(ctx, pose);
+  drawBike(ctx, pose, joints, game.dirt);
   drawWater(ctx, game.terrain, minX, maxX, t, true);
   game.particles.draw(ctx, 1, minX, maxX);
+  decor.drawFront(ctx, minX, maxX, t);
   ctx.restore();
 
   drawHud(dt);
@@ -215,8 +273,20 @@ function drawHud(dt: number) {
   if (paused) msg('一時停止中（Esc / Ⅱ で再開）', H / 2, 16);
   else if (!audio.ctx) msg('タップかキーを押すと音が出ます', H * 0.22);
   else if (bike.chassis.getPosition().x > game.terrain.course.finish) msg('ゴール！ R / ↺ でもう一度', H * 0.45, 16);
-  if (H > W * 1.05) msg('横にすると遊びやすいよ', H * 0.7);
+  // タッチ端末の縦画面のときだけ、画面上部に数秒だけ出す
+  const portrait = input.isTouch && H > W * 1.05;
+  if (portrait && !wasPortrait) rotateHint = 4;
+  wasPortrait = portrait;
+  if (portrait && rotateHint > 0) {
+    rotateHint -= dt;
+    ctx.globalAlpha = Math.min(1, rotateHint * 2);
+    msg('横にすると遊びやすいよ', 72 * s);
+    ctx.globalAlpha = 1;
+  }
 }
+
+let rotateHint = 0;
+let wasPortrait = false;
 
 function roundRect(x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();

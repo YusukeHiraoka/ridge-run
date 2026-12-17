@@ -1,6 +1,7 @@
 import { FRONT_AXIS, GEO } from '../physics/bike';
 import type { Terrain } from '../physics/terrain';
 import type { Surface } from '../data/courses/test';
+import { drawRiderFar, drawRiderNear, type RiderJoints } from './rider';
 
 /** 補間済みのバイクの姿勢（描画用） */
 export interface BikePose {
@@ -121,35 +122,11 @@ export function drawWater(ctx: CanvasRenderingContext2D, t: Terrain, minX: numbe
   }
 }
 
-export function drawFinish(ctx: CanvasRenderingContext2D, t: Terrain) {
-  const x = t.course.finish;
-  const y = t.heightAt(x);
-  ctx.fillStyle = '#eee';
-  ctx.fillRect(x - 0.05, y, 0.1, 3.2);
-  for (let i = 0; i < 4; i++)
-    for (let j = 0; j < 3; j++) {
-      ctx.fillStyle = (i + j) % 2 ? '#222' : '#fff';
-      ctx.fillRect(x + 0.05 + i * 0.25, y + 2.45 + j * 0.25, 0.25, 0.25);
-    }
-}
-
 // ───────── バイクとライダー ─────────
 
 type V = { x: number; y: number };
 const v = (x: number, y: number): V => ({ x, y });
 const add = (a: V, b: V, k = 1): V => v(a.x + b.x * k, a.y + b.y * k);
-
-/** 2本の骨の IK（膝・肘の位置） */
-function ik(a: V, c: V, l1: number, l2: number, bend: number): V {
-  const dx = c.x - a.x;
-  const dy = c.y - a.y;
-  const d = Math.min(l1 + l2 - 1e-4, Math.max(Math.abs(l1 - l2) + 1e-4, Math.hypot(dx, dy)));
-  const ux = dx / Math.hypot(dx, dy);
-  const uy = dy / Math.hypot(dx, dy);
-  const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
-  const h = Math.sqrt(Math.max(0, l1 * l1 - along * along));
-  return v(a.x + ux * along - uy * h * bend, a.y + uy * along + ux * h * bend);
-}
 
 function line(ctx: CanvasRenderingContext2D, a: V, b: V, w: number, color: string) {
   ctx.strokeStyle = color;
@@ -219,12 +196,9 @@ function drawWheel(ctx: CanvasRenderingContext2D, x: number, y: number, ang: num
 
 const BODY = '#1fb5a5'; // 車体色（架空のチームカラー）
 const BODY_DARK = '#168478';
-const JERSEY = '#f06a4f';
-const JERSEY_DARK = '#b84a36';
-const PANTS = '#25324a';
-const PANTS_DARK = '#18202f';
 
-export function drawBike(ctx: CanvasRenderingContext2D, p: BikePose) {
+/** バイクとライダー。rider は車体ローカル座標の関節位置、dirt は泥の汚れ (0〜1) */
+export function drawBike(ctx: CanvasRenderingContext2D, p: BikePose, rider: RiderJoints, dirt: number) {
   drawWheel(ctx, p.rx, p.ry, p.ra, p.rearSpin);
   drawWheel(ctx, p.fx, p.fy, p.fa, p.frontSpin);
 
@@ -240,30 +214,7 @@ export function drawBike(ctx: CanvasRenderingContext2D, p: BikePose) {
   const ra = local(p.rx, p.ry);
   const fa = local(p.fx, p.fy);
 
-  // ライダー（ひざ・ひじはIK）
-  const sq = p.squat;
-  const lean = p.lean;
-  let hip = v(-0.27 + lean * 0.13 - sq * 0.05, 0.8 - sq * 0.2 - Math.max(0, -lean) * 0.1);
-  const ta = 0.55 + lean * 0.38 + sq * 0.3; // 上体の前傾（ラジアン）
-  let shoulder = add(hip, v(Math.sin(ta), Math.cos(ta)), 0.52);
-  // 腕が届かないときは上体ごとハンドルへ引き寄せる
-  const reach = 0.66;
-  const toBar = v(GEO.bar.x - shoulder.x, GEO.bar.y - shoulder.y);
-  const dl = Math.hypot(toBar.x, toBar.y);
-  if (dl > reach) {
-    const k = (dl - reach) / dl;
-    hip = add(hip, toBar, k);
-    shoulder = add(shoulder, toBar, k);
-  }
-  const head = add(shoulder, v(Math.sin(ta * 0.5) * 0.2, Math.cos(ta * 0.5) * 0.2));
-  const knee = ik(hip, GEO.peg, 0.47, 0.47, -1);
-  const elbow = ik(shoulder, GEO.bar, 0.35, 0.33, -1);
-
-  // 奥側の脚と腕（暗い色）
-  line(ctx, hip, knee, 0.15, PANTS_DARK);
-  line(ctx, knee, GEO.peg, 0.12, PANTS_DARK);
-  line(ctx, shoulder, elbow, 0.1, JERSEY_DARK);
-  line(ctx, elbow, GEO.bar, 0.085, JERSEY_DARK);
+  drawRiderFar(ctx, rider);
 
   // スイングアームとリアサス（縮みに合わせて伸び縮み）
   const pivot = GEO.pivot;
@@ -316,31 +267,20 @@ export function drawBike(ctx: CanvasRenderingContext2D, p: BikePose) {
   line(ctx, H, GEO.bar, 0.04, '#33373d');
   line(ctx, v(GEO.bar.x - 0.04, GEO.bar.y), v(GEO.bar.x + 0.05, GEO.bar.y + 0.01), 0.05, '#222');
 
-  // 手前の脚・胴・腕・ヘルメット
-  line(ctx, hip, knee, 0.17, PANTS);
-  line(ctx, knee, GEO.peg, 0.13, PANTS);
-  poly(ctx, [GEO.peg.x - 0.09, GEO.peg.y - 0.04, GEO.peg.x + 0.13, GEO.peg.y - 0.04, GEO.peg.x + 0.1, GEO.peg.y + 0.12, GEO.peg.x - 0.06, GEO.peg.y + 0.14], '#e9e9e4');
-  line(ctx, hip, shoulder, 0.26, JERSEY);
-  line(ctx, add(hip, v(Math.sin(ta), Math.cos(ta)), 0.12), add(hip, v(Math.sin(ta), Math.cos(ta)), 0.32), 0.27, '#ffffff');
-  line(ctx, shoulder, elbow, 0.11, JERSEY);
-  line(ctx, elbow, GEO.bar, 0.095, JERSEY);
-  ctx.fillStyle = '#222';
-  ctx.beginPath();
-  ctx.arc(GEO.bar.x, GEO.bar.y, 0.05, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.save();
-  ctx.translate(head.x, head.y);
-  ctx.rotate(-ta * 0.5);
-  ctx.fillStyle = '#f4f4f0';
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 0.16, 0.15, 0, 0, Math.PI * 2);
-  ctx.fill();
-  poly(ctx, [0.05, 0.08, 0.26, 0.06, 0.18, 0.02, 0.06, 0.03], BODY); // バイザー
-  poly(ctx, [0.1, -0.02, 0.17, -0.05, 0.16, -0.15, 0.05, -0.13], '#f4f4f0'); // あご
-  poly(ctx, [0.06, 0.03, 0.17, 0.02, 0.15, -0.05, 0.05, -0.04], '#2a2f3a'); // ゴーグル
-  line(ctx, v(-0.14, 0.02), v(0.04, 0.12), 0.03, BODY);
-  ctx.restore();
+  // 車体の泥汚れ（フェンダーとサイドカバー）
+  if (dirt > 0.01) {
+    ctx.globalAlpha = Math.min(0.8, dirt);
+    ctx.fillStyle = '#5b3d24';
+    poly(ctx, [-0.55, 0.41, -0.95, 0.47, -0.9, 0.4, -0.5, 0.3], '#5b3d24');
+    for (let i = 0; i < 7; i++) {
+      ctx.beginPath();
+      ctx.arc(-0.15 - i * 0.05, 0.28 + ((i * 37) % 9) * 0.01, 0.015 + (i % 3) * 0.01, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
 
+  drawRiderNear(ctx, rider, dirt, Math.sin(p.ca * 3));
   ctx.restore();
 }
 

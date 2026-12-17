@@ -112,6 +112,25 @@ export class AudioSystem {
     this.thump(t, 140, 60, 0.15, 0.2 + s * 0.3);
   }
 
+  /** 花火の打ち上げ：シュッと昇る音 */
+  fireworkLaunch() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.burst(t, 0.5, 'bandpass', 900, 4, 0.08, 3200);
+    this.thump(t, 120, 60, 0.08, 0.15);
+  }
+
+  /** 花火が開く「ドン」。power が大きいほど重く、パチパチが続く */
+  fireworkBoom(power: number) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const p = Math.min(1, power / 3);
+    this.thump(t, 85, 32, 0.5 + p * 0.5, 0.5 + p * 0.4);
+    this.burst(t, 0.6 + p * 0.6, 'lowpass', 700, 0.7, 0.35 + p * 0.3, 120);
+    // 遅れてパチパチ
+    for (let i = 0; i < 4 + power * 3; i++) this.burst(t + 0.35 + this.rng() * (0.6 + p * 0.6), 0.04, 'highpass', 3500, 1, 0.06 + p * 0.04);
+  }
+
   crash() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;

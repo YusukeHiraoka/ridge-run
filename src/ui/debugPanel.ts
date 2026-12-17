@@ -76,7 +76,8 @@ export class DebugPanel {
         };
         input.addEventListener('input', () => {
           T[key] = Number(input.value);
-          sync();
+          // 同じ項目が別のグループにもあれば、そちらの表示もそろえる
+          for (const el of body.querySelectorAll<HTMLInputElement>(`input[data-k="${key}"]`)) el.dispatchEvent(new Event('sync'));
         });
         input.addEventListener('sync', sync);
         sync();
