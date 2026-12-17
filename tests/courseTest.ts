@@ -663,10 +663,11 @@ if (course !== testCourse) done();
   const cases: [string, number | null, unknown, (d: number) => boolean][] = [
     ['押さない', null, null, (d) => d === 0],
     ['「3」のうち（早すぎ）', 2.5, 'early', (d) => d >= 0.5 && d <= 1],
-    ['「2」の出はじめ', 1.95, null, (d) => Math.abs(d) < 0.15],
-    ['「2」のやや早め', 1.75, 'good', (d) => d < -0.15],
+    ['「2」の出はじめ', 1.95, 'perfect', (d) => d < -0.4],
     ['「2」のちょうどいい瞬間', 1.5, 'perfect', (d) => d < -0.4],
-    ['「1」になってから', 0.8, null, (d) => Math.abs(d) < 0.15],
+    ['「2」の終わりぎわ', 1.05, 'perfect', (d) => d < -0.4],
+    ['「1」になってすぐ', 0.8, 'good', (d) => d < -0.15],
+    ['「1」の真ん中', 0.5, null, (d) => Math.abs(d) < 0.15],
   ];
   for (const [name, at, want, okD] of cases) {
     const r = run(at);

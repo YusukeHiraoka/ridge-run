@@ -49,15 +49,13 @@ function build(): CourseData {
   mud(m0, b.x);
   flat(14);
 
-  // ③ 轍：泥の中の不揃いなデコボコ
+  // ③ 轍：不揃いなデコボコ（路面は固い土。前後の泥だまり・泥の登りは泥のまま）
   const ruts = obstacle({ id: 'f-ruts', name: '轍（わだち）', sign: '轍は\n速さを抑えて', tip: '時速15〜30kmに抑え、アクセルは開け閉め。全開だとデコボコで跳ねて前から落ちる' }, 14);
-  const r0 = b.x;
   ruts.marks.push(b.x);
   bumps(4, 3.1, 0.5);
   bumps(3, 2.4, 0.35);
   bumps(4, 3.4, 0.55);
   ruts.marks.push(b.x);
-  mud(r0 - 1, b.x + 1);
   flat(14);
   // イノシシが横切る（時速55kmより速いとぶつかる。少し緩めればイノシシの後ろを通れる）
   flat(10);
