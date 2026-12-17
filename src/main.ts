@@ -17,7 +17,8 @@ import { pruneOldVersions, resetLocalRecords } from './game/localData';
 import { drawRaceHud, readSafeArea } from './render/hud';
 import { Screens } from './ui/screens';
 import { loadPlayer } from './net/player';
-import { submit, flushPending } from './net/ranking';
+import { submit, flushPending, addPending, type Submission } from './net/ranking';
+import { registerName, savePlayer, ERROR_TEXT } from './net/player';
 import { judgeAir, scoreAir } from './game/tricks';
 import { ScoreHud } from './render/scoreHud';
 import { SignPopup } from './render/signPopup';
@@ -119,7 +120,14 @@ function showTitle() {
     onRanking: () => showRanking(showTitle),
     onName: () => {
       screen = 'other';
-      screens.register({ player, onDone: showTitle, onCancel: showTitle });
+      screens.register({
+        player,
+        onDone: () => {
+          showTitle();
+          void flush(); // 仮の名前が確かめられたら、保留していた記録も送る
+        },
+        onCancel: showTitle,
+      });
     },
     onTransfer: () => {
       screen = 'other';
@@ -163,10 +171,11 @@ function showRanking(back: () => void) {
   screens.ranking({ course: course.id, courseName: course.name, player, onBack: back });
 }
 
-function showResult() {
+function showResult(msg?: string) {
   const r = race.result!;
   screen = 'result';
   return screens.result({
+    msg,
     finishImg: bakeWord('FINISH!', 'hype', 50 * Math.min(2, dpr)),
     course: course.name,
     time: r.time,
@@ -191,38 +200,75 @@ function showResult() {
   });
 }
 
-/** ランキングに送信。名前が未登録なら先に登録してもらう */
-async function sendResult(setMsg: (m: string, ok?: boolean) => void, btn: HTMLButtonElement) {
+/** 名前を決めてもらってから、そのまま送る（未登録・名前がかぶっていたとき）。やめても記録は保留に残る */
+function askName(note: string) {
+  screen = 'other';
+  screens.register({
+    player,
+    note,
+    okLabel: 'この名前で送信',
+    onDone: () => showResult()(),
+    onCancel: () => showResult('記録は「未送信の記録」として端末に残しています。名前を決めて送信すると送ります'),
+  });
+}
+
+/** ランキングに送信。名前が未登録・仮の名前なら先にサーバーに登録する */
+async function sendResult(setMsg: (m: string, ok?: boolean) => void, btn: HTMLButtonElement, retried = false) {
   const r = race.result!;
-  if (!player.name) {
-    screen = 'other';
-    screens.register({
-      player,
-      note: 'ランキングに出す名前と色を決めてください',
-      onDone: () => showResult()(),
-      onCancel: showResult,
-    });
-    return;
-  }
-  btn.disabled = true;
-  setMsg('送信中…');
-  const res = await submit(player, {
+  const s: Submission = {
     course: course.id,
     timeMs: Math.round(r.time * 1000),
     score: scoreHud.total,
     bike: game.bike.id,
     ghost: race.lastGhost ? ghostToBase64(race.lastGhost) : null,
-  });
+  };
+  addPending(s); // 送れるまで端末に残す（途中で画面を閉じても、次に通信できたときに送る）
+  if (!player.name) return askName('ランキングに出す名前と色を決めてください');
+  btn.disabled = true;
+  setMsg('送信中…');
+  if (player.provisional) {
+    const err = await registerName(player, player.name, player.color).catch(() => '登録できませんでした');
+    if (err === ERROR_TEXT.name_taken) return askName(err);
+    if (err || player.provisional) {
+      setMsg(err ?? '通信できないので保留しました。次に通信できたときに送ります', !err);
+      btn.disabled = !err; // 保留したら押せないまま（次に通信できたときに送る）
+      return;
+    }
+  }
+  const res = await submit(player, s);
+  if (res.status === 'unregistered' && !retried) {
+    // サーバーにこのプレイヤーがいない：仮の名前に戻して登録し直してから送る
+    player.provisional = true;
+    savePlayer(player);
+    return sendResult(setMsg, btn, true);
+  }
   if (res.status === 'sent')
     setMsg(`送信しました！${res.rank ? ` このコースで ${res.rank}位` : ''}${res.improved ? '' : '（ランキングのベストは前のタイムのまま）'}`);
   else if (res.status === 'pending') setMsg('通信できないので保留しました。次に通信できたときに送ります');
   else {
-    setMsg(res.message, false);
+    setMsg(res.status === 'error' ? res.message : '送信できませんでした', false);
     btn.disabled = false;
   }
 }
-void flushPending(player);
-window.addEventListener('online', () => void flushPending(player));
+
+/** 仮の名前の確認と、保留していた記録の送信。名前がかぶっていたら、メニューを開いているときに変えてもらう */
+async function flush() {
+  if ((await flushPending(player)) !== 'name_taken' || (screen !== 'title' && screen !== 'result')) return;
+  const back = screen === 'result' ? () => showResult() : showTitle;
+  screen = 'other';
+  screens.register({
+    player,
+    note: ERROR_TEXT.name_taken,
+    okLabel: 'この名前で送信',
+    onDone: () => {
+      back();
+      void flush();
+    },
+    onCancel: back,
+  });
+}
+void flush();
+window.addEventListener('online', () => void flush());
 
 input.onRestart = () => {
   if (screen === 'result') {
@@ -406,7 +452,7 @@ let split: { index: number; time: number; diff: number | null; age: number } | n
 let resultDelay = 0;
 /** スコア（ジャンプの質でポイント） */
 const scoreHud = new ScoreHud();
-if (debug) Object.assign(window, { __rr: { game, race, tricks, scoreHud, animals, monkey } });
+if (debug) Object.assign(window, { __rr: { game, race, tricks, scoreHud, animals, monkey, player, showResult } });
 
 function handleRaceEvents() {
   for (const e of race.events) {

@@ -1,4 +1,4 @@
-import { rpc } from './supabase';
+import { rpc, NetworkError } from './supabase';
 
 // プレイヤー：端末ごとのID（UUID）と合言葉。名前と色はランキングに登録したら付く
 
@@ -7,6 +7,7 @@ export interface Player {
   secret: string;
   name: string | null; // 未登録なら null
   color: number; // 0〜7
+  provisional?: boolean; // 通信できずにサーバーで確かめていない「仮の名前」
 }
 
 /** 自分の色（8色） */
@@ -34,7 +35,7 @@ export const savePlayer = (p: Player) => localStorage.setItem(KEY, JSON.stringif
 type Answer = { ok: boolean; error?: string; name?: string; color?: number };
 
 export const ERROR_TEXT: Record<string, string> = {
-  name_taken: 'この名前は使われています',
+  name_taken: 'この名前はすでに使われています。別の名前に変更してください',
   name_length: '名前は1〜12文字にしてください',
   name_ng: 'その名前は使えません',
   auth: '引き継ぎコードが正しくありません',
@@ -46,10 +47,22 @@ export const ERROR_TEXT: Record<string, string> = {
 export async function registerName(p: Player, name: string, color: number): Promise<string | null> {
   name = name.trim();
   if (name.length < 1 || [...name].length > 12) return ERROR_TEXT.name_length;
-  const a = await rpc<Answer>(p.name ? 'update_player' : 'register_player', { p_id: p.id, p_secret: p.secret, p_name: name, p_color: color });
+  const fresh = !p.name || !!p.provisional; // まだサーバーに登録できていない
+  const args = { p_id: p.id, p_secret: p.secret, p_name: name, p_color: color };
+  let a: Answer;
+  try {
+    a = await rpc<Answer>(fresh ? 'register_player' : 'update_player', args);
+    // 登録の返事だけ届かなかったなどで、もうサーバーにいたら変更として送り直す
+    if (fresh && a.error === 'exists') a = await rpc<Answer>('update_player', args);
+  } catch (e) {
+    if (!(e instanceof NetworkError) || !fresh) throw e;
+    // 通信できないときは「仮の名前」として保存し、次に通信できたときにサーバーで確かめる
+    Object.assign(p, { name, color, provisional: true });
+    savePlayer(p);
+    return null;
+  }
   if (!a.ok) return ERROR_TEXT[a.error ?? ''] ?? 'うまく登録できませんでした';
-  p.name = name;
-  p.color = color;
+  Object.assign(p, { name, color, provisional: false });
   savePlayer(p);
   return null;
 }

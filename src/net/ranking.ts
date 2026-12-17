@@ -1,5 +1,5 @@
 import { rpc, select, NetworkError, online } from './supabase';
-import type { Player } from './player';
+import { registerName, savePlayer, ERROR_TEXT, type Player } from './player';
 
 // ランキングへの送信（オフラインなら保留して、次に通信できたときに送る）と読み込み
 
@@ -33,8 +33,8 @@ function loadPending(): Submission[] {
     return [];
   }
 }
-/** コースごとに一番速いものだけ保留しておく */
-function addPending(s: Submission) {
+/** コースごとに一番速いものだけ保留しておく（送れるまで端末に残す。送る前に必ず入れる） */
+export function addPending(s: Submission) {
   const list = loadPending().filter((q) => q.course !== s.course || q.timeMs < s.timeMs);
   if (!list.some((q) => q.course === s.course)) list.push(s);
   try {
@@ -45,9 +45,19 @@ function addPending(s: Submission) {
   }
 }
 
-export type SubmitResult = { status: 'sent'; rank: number | null; improved: boolean } | { status: 'pending' } | { status: 'error'; message: string };
+function removePending(s: Submission) {
+  localStorage.setItem(PENDING, JSON.stringify(loadPending().filter((q) => q.course !== s.course || q.timeMs !== s.timeMs)));
+}
 
+export type SubmitResult =
+  | { status: 'sent'; rank: number | null; improved: boolean }
+  | { status: 'pending' }
+  | { status: 'unregistered' } // サーバーにこのプレイヤーがいない（仮の名前のまま）：名前を登録してから送り直す
+  | { status: 'error'; message: string };
+
+/** 送信。送れるまで（または二度と送れないと分かるまで）記録は保留の一覧に残る */
 export async function submit(p: Player, s: Submission): Promise<SubmitResult> {
+  addPending(s);
   try {
     const a = await rpc<{ ok: boolean; error?: string; improved?: boolean }>('submit_time', {
       p_id: p.id,
@@ -59,30 +69,43 @@ export async function submit(p: Player, s: Submission): Promise<SubmitResult> {
       p_ghost: s.ghost,
     });
     if (!a.ok) {
+      if (a.error === 'auth') return { status: 'unregistered' };
+      removePending(s);
       const message =
         a.error === 'bad_time' ? 'このタイムは受け付けられません' : a.error === 'old_course' ? 'コースが新しくなりました。ページを再読み込みしてください' : '送信できませんでした';
       return { status: 'error', message };
     }
+    removePending(s);
     const me = await myRow(s.course, p.id).catch(() => null);
     return { status: 'sent', rank: me?.rank ?? null, improved: !!a.improved };
   } catch (e) {
-    if (e instanceof NetworkError) {
-      addPending(s);
-      return { status: 'pending' };
-    }
+    if (e instanceof NetworkError) return { status: 'pending' };
     return { status: 'error', message: String((e as Error).message) };
   }
 }
 
-/** 保留していた送信を送る（起動時・通信が戻ったとき） */
-export async function flushPending(p: Player) {
+/** 仮の名前をサーバーで確かめてから、保留していた送信を送る（起動時・通信が戻ったとき）。名前がかぶっていたら 'name_taken' */
+export async function flushPending(p: Player, retried = false): Promise<'name_taken' | void> {
   if (!online || !p.name) return;
-  const list = loadPending();
-  if (!list.length) return;
-  localStorage.removeItem(PENDING);
-  for (const s of list) {
-    const r = await submit(p, s);
-    if (r.status === 'error') console.warn('保留していたタイムを送れませんでした', r.message);
+  try {
+    if (p.provisional) {
+      const err = await registerName(p, p.name, p.color);
+      if (err === ERROR_TEXT.name_taken) return 'name_taken';
+      if (err || p.provisional) return; // 使えない名前・まだ通信できない
+    }
+    for (const s of loadPending()) {
+      const r = await submit(p, s);
+      if (r.status === 'pending') return;
+      if (r.status === 'unregistered' && !retried) {
+        // サーバーからプレイヤーが消えていた：仮の名前に戻して登録し直す
+        p.provisional = true;
+        savePlayer(p);
+        return flushPending(p, true);
+      }
+      if (r.status === 'error') console.warn('保留していたタイムを送れませんでした', r.message);
+    }
+  } catch (e) {
+    if (!(e instanceof NetworkError)) console.warn('保留していたタイムを送れませんでした', e);
   }
 }
 

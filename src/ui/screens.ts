@@ -142,7 +142,7 @@ export class Screens {
       <div class="rr-sub">オフロードバイク・タイムアタック</div>
       <div style="margin:10px 0 2px;font-weight:700">コース「${esc(o.course)}」 <button class="rr-btn" data-a="course" style="padding:4px 10px;font-size:12px">コースを選ぶ</button></div>
       <div class="rr-sub">自己ベスト ${o.best === null ? '--:--.--' : fmtTime(o.best)}</div>
-      <div class="rr-sub" style="margin-top:4px">${p.name ? `<span class="rr-dot" style="background:${PLAYER_COLORS[p.color]}"></span>${esc(p.name)}` : 'プレイヤー名：未登録'}</div>
+      <div class="rr-sub" style="margin-top:4px">${p.name ? `プレイヤー名：<span class="rr-dot" style="background:${PLAYER_COLORS[p.color]}"></span>${esc(p.name)}${p.provisional ? '（仮・次に通信できたときに確認）' : ''}` : 'プレイヤー名：未登録'}</div>
       <div class="rr-btns">
         <button class="rr-btn main" data-a="start">スタート</button>
         <button class="rr-btn" data-a="rank">ランキング</button>
@@ -343,6 +343,7 @@ export class Screens {
     medals: { gold: number; silver: number; bronze: number };
     onRetry: () => void;
     onSubmit: (setMsg: (m: string, ok?: boolean) => void, btn: HTMLButtonElement) => void;
+    msg?: string; // 最初に出しておく一言
     onRecords: () => void;
     onTitle: () => void;
   }) {
@@ -376,6 +377,7 @@ export class Screens {
       msg.style.color = ok ? '#9fe39f' : '#ff8a8a';
     };
     if (!online) setMsg('オンラインランキングは設定されていません', false);
+    else if (o.msg) setMsg(o.msg, false);
     this.on(el, '[data-a=retry]', o.onRetry);
     this.on(el, '[data-a=send]', () => o.onSubmit(setMsg, el.querySelector('[data-a=send]')!));
     this.on(el, '[data-a=rec]', o.onRecords);
@@ -464,16 +466,16 @@ export class Screens {
   }
 
   // ───────── 名前と色の登録・変更 ─────────
-  register(o: { player: Player; onDone: () => void; onCancel: () => void; note?: string }) {
+  register(o: { player: Player; onDone: () => void; onCancel: () => void; note?: string; okLabel?: string }) {
     const p = o.player;
     let color = p.color;
     const el = this.show(`
-      <h2>${p.name ? '名前・色を変える' : 'プレイヤー名の登録'}</h2>
-      ${o.note ? `<div class="rr-sub" style="margin-bottom:6px">${esc(o.note)}</div>` : ''}
+      <h2>${p.name && !p.provisional ? '名前・色を変える' : 'プレイヤー名の登録'}</h2>
+      ${o.note ? `<div style="margin-bottom:6px;font-weight:700;color:#ffd58a">${esc(o.note)}</div>` : ''}
       <input class="rr-input" maxlength="12" placeholder="名前（1〜12文字）" value="${esc(p.name ?? '')}" />
       <div class="rr-colors">${PLAYER_COLORS.map((c, i) => `<button data-c="${i}" style="background:${c}" class="${i === color ? 'on' : ''}" aria-label="色${i + 1}"></button>`).join('')}</div>
-      <div class="rr-sub">同じ名前は登録できません。名前はあとから変えられます</div>
-      <div class="rr-btns"><button class="rr-btn main" data-a="ok">登録する</button><button class="rr-btn" data-a="cancel">やめる</button></div>
+      <div class="rr-sub">名前はあとから変更できます。ランキングで同じ名前は使えません</div>
+      <div class="rr-btns"><button class="rr-btn main" data-a="ok">${esc(o.okLabel ?? '登録する')}</button><button class="rr-btn" data-a="cancel">やめる</button></div>
       <div class="rr-msg"></div>`);
     const input = el.querySelector<HTMLInputElement>('input')!;
     const msg = el.querySelector<HTMLElement>('.rr-msg')!;
