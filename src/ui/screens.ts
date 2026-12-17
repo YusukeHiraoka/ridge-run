@@ -10,6 +10,7 @@ import { PLAYER_COLORS, registerName, transferCode, applyTransferCode, type Play
 import { courseRankingWithMe, overallRankingWithMe, type RankRow } from '../net/ranking';
 import { online, NetworkError } from '../net/supabase';
 import { COURSES } from '../data/courses';
+import { settings, saveSettings } from '../game/settings';
 
 // タイトル・リザルト・記録・ランキング・名前登録・引き継ぎの画面（HTMLで重ねる。文字入力とスクロールのため）
 
@@ -72,6 +73,12 @@ const css = `
 .rr-logo { font: 400 54px Anton, Impact, "Arial Black", sans-serif; letter-spacing: 2px; margin: 0;
   background: linear-gradient(#fff36b, #ff9a1f 55%, #e8202a); -webkit-background-clip: text; background-clip: text; color: transparent;
   -webkit-text-stroke: 1.5px #3a0d0d; transform: skewX(-10deg); filter: drop-shadow(3px 4px 0 #5c0710); }
+.rr-menu { display: flex; flex-direction: column; gap: 8px; align-items: center; margin-top: 8px; }
+.rr-menu .rr-btn { width: min(320px, 82vw); min-height: 46px; font-size: 17px; transition: transform 0.12s, box-shadow 0.12s, background 0.12s; }
+.rr-menu .rr-btn:hover, .rr-menu .rr-btn:focus-visible { transform: scale(1.05); box-shadow: 0 0 0 2px #ffd58a, 0 0 18px rgba(255,180,60,0.55); outline: none; }
+.rr-slider { display: grid; grid-template-columns: 7em 1fr 3em; gap: 8px; align-items: center; width: min(360px, 90%); margin: 8px auto; text-align: left; font-weight: 700; }
+.rr-slider input { width: 100%; accent-color: #ff8a1f; }
+@media (max-height: 420px) { .rr-menu { gap: 6px; } .rr-menu .rr-btn { min-height: 40px; font-size: 15px; } }
 @media (max-height: 420px) { .rr-time { font-size: 32px; } .rr-logo { font-size: 42px; } .rr-panel { padding: 10px 14px; } }
 `;
 
@@ -122,6 +129,56 @@ export class Screens {
 
   private on(el: HTMLElement, sel: string, fn: () => void) {
     el.querySelector<HTMLElement>(sel)?.addEventListener('click', fn);
+  }
+
+  /** メニューのキー操作：↑↓でボタンを移り、Enter で決定（ボタンの標準の動き）、Esc で onEsc。最初のボタンに合わせる */
+  private menuKeys(el: HTMLElement, onEsc?: () => void) {
+    const btns = () => [...el.querySelectorAll<HTMLButtonElement>('.rr-menu .rr-btn:not(:disabled)')];
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && onEsc) {
+        e.preventDefault();
+        onEsc();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const b = btns();
+        const i = b.indexOf(document.activeElement as HTMLButtonElement);
+        b[(i + (e.key === 'ArrowDown' ? 1 : b.length - 1)) % b.length]?.focus();
+        e.preventDefault();
+      }
+    });
+    btns()[0]?.focus();
+  }
+
+  // ───────── ポーズ ─────────
+  pause(o: { onResume: () => void; onCheckpoint: () => void; onRestart: () => void; onSettings: () => void; onTitle: () => void; canCheckpoint: boolean }) {
+    const el = this.show(`
+      <h2>ポーズ</h2>
+      <div class="rr-menu">
+        <button class="rr-btn main" data-a="resume">再開</button>
+        <button class="rr-btn" data-a="cp" ${o.canCheckpoint ? '' : 'disabled'}>チェックポイントに戻る</button>
+        <button class="rr-btn" data-a="restart">リスタート（最初から）</button>
+        <button class="rr-btn" data-a="settings">設定</button>
+        <button class="rr-btn" data-a="title">タイトルに戻る</button>
+      </div>`);
+    this.on(el, '[data-a=resume]', o.onResume);
+    this.on(el, '[data-a=cp]', o.onCheckpoint);
+    this.on(el, '[data-a=settings]', o.onSettings);
+    const ask = (fn: () => void) => () => this.confirm('今の走りは記録されません。よろしいですか？', fn, () => this.pause(o));
+    this.on(el, '[data-a=restart]', ask(o.onRestart));
+    this.on(el, '[data-a=title]', ask(o.onTitle));
+    this.menuKeys(el, o.onResume);
+  }
+
+  /** はい・いいえの確認（初めは「いいえ」に合わせる） */
+  confirm(text: string, onYes: () => void, onNo: () => void) {
+    const el = this.show(`
+      <h2>${esc(text)}</h2>
+      <div class="rr-menu">
+        <button class="rr-btn main" data-a="no">いいえ（もどる）</button>
+        <button class="rr-btn" data-a="yes" style="background:#a8323a">はい</button>
+      </div>`);
+    this.on(el, '[data-a=yes]', onYes);
+    this.on(el, '[data-a=no]', onNo);
+    this.menuKeys(el, onNo);
   }
 
   // ───────── タイトル ─────────
@@ -298,18 +355,36 @@ export class Screens {
   }
 
   // ───────── 設定 ─────────
-  settings(o: { onReset: () => void; onBack: () => void; done?: boolean }) {
+  /** onReset がないとき（ポーズ中）は、記録のリセットを出さない */
+  settings(o: { onReset?: () => void; onBack: () => void; done?: boolean }) {
+    const slider = (key: 'volume' | 'shake', label: string) =>
+      `<label class="rr-slider">${label}<input type="range" min="0" max="100" step="5" data-k="${key}" value="${Math.round(settings[key] * 100)}"><span>${Math.round(settings[key] * 100)}%</span></label>`;
     const el = this.show(`
       <h2>設定</h2>
-      <div class="rr-sub">この端末の記録をリセット：自己ベスト・ゴースト・記録一覧・送信待ちのタイムを消します。<br>プレイヤー名・色・引き継ぎコードと、オンラインのランキングは消えません</div>
-      ${o.done ? '<div class="rr-msg ok">この端末の記録をリセットしました</div>' : ''}
-      <div class="rr-btns">
-        <button class="rr-btn" data-a="reset" style="background:#a8323a">この端末の記録をリセット</button>
+      ${slider('volume', '音量')}
+      ${slider('shake', 'カメラの揺れ')}
+      ${
+        o.onReset
+          ? `<div class="rr-sub" style="margin-top:10px">この端末の記録をリセット：自己ベスト・ゴースト・記録一覧・送信待ちのタイムを消します。<br>プレイヤー名・色・引き継ぎコードと、オンラインのランキングは消えません</div>
+      ${o.done ? '<div class="rr-msg ok">この端末の記録をリセットしました</div>' : ''}`
+          : ''
+      }
+      <div class="rr-menu">
         <button class="rr-btn main" data-a="back">もどる</button>
+        ${o.onReset ? '<button class="rr-btn" data-a="reset" style="background:#a8323a">この端末の記録をリセット</button>' : ''}
       </div>`);
+    el.querySelectorAll<HTMLInputElement>('input[data-k]').forEach((inp) =>
+      inp.addEventListener('input', () => {
+        const k = inp.dataset.k as 'volume' | 'shake';
+        settings[k] = Number(inp.value) / 100;
+        inp.nextElementSibling!.textContent = `${inp.value}%`;
+        saveSettings();
+      }),
+    );
     this.on(el, '[data-a=back]', o.onBack);
-    this.on(el, '[data-a=reset]', () => this.confirmReset(o));
-    el.querySelector<HTMLElement>('[data-a=back]')?.focus();
+    const reset = o.onReset;
+    if (reset) this.on(el, '[data-a=reset]', () => this.confirmReset({ ...o, onReset: reset }));
+    this.menuKeys(el, o.onBack);
   }
 
   /** 本当に消すか確かめる（元に戻せないので、初期の選択は「やめる」） */

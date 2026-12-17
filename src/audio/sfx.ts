@@ -1,6 +1,7 @@
 import { T } from '../config/tuning';
 import { makeRng } from '../game/rng';
 import { EngineSound } from './engine';
+import { settings } from '../game/settings';
 import type { Surface } from '../data/courses/test';
 
 /** 音全体：AudioContext、エンジン音、効果音。最初のタップ/キーで有効にする（iPhone対策） */
@@ -26,7 +27,7 @@ export class AudioSystem {
     const c = new AudioContext({ latencyHint: 'interactive' });
     this.ctx = c;
     const comp = new DynamicsCompressorNode(c, { threshold: -14, knee: 12, ratio: 4, attack: 0.004, release: 0.2 });
-    this.master = new GainNode(c, { gain: T.masterVolume });
+    this.master = new GainNode(c, { gain: T.masterVolume * settings.volume });
     this.master.connect(comp).connect(c.destination);
     this.sfx = new GainNode(c, { gain: T.sfxVolume });
     this.sfx.connect(this.master);
@@ -48,7 +49,7 @@ export class AudioSystem {
   update(surface: Surface, speed: number, grounded: boolean, inWater: boolean, slip: number) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    this.master.gain.setTargetAtTime(T.masterVolume, now, 0.05);
+    this.master.gain.setTargetAtTime(T.masterVolume * settings.volume, now, 0.05);
     this.sfx.gain.setTargetAtTime(T.sfxVolume, now, 0.05);
     const s = Math.min(1, Math.abs(speed) / 25);
     const freq = inWater ? 2200 : surface === 'mud' ? 260 + s * 200 : 420 + s * 600 + slip * 40;

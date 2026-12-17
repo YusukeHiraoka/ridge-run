@@ -66,7 +66,7 @@ let paused = false;
 // ── 画面（タイトル・リザルト・ランキング…） ──
 const screens = new Screens();
 const player = loadPlayer();
-let screen: 'title' | 'result' | 'bikes' | 'other' | null = null;
+let screen: 'title' | 'result' | 'bikes' | 'pause' | 'other' | null = null;
 let lastRecord: RunRecord | null = null;
 let lastLocalRank: number | null = null;
 const course = game.terrain.course;
@@ -310,8 +310,36 @@ input.onCheckpoint = () => {
   cam.snap(curr[0], curr[1]);
 };
 input.onPause = () => {
-  if (!screen) paused = !paused;
+  if (!screen) showPause();
+  else if (screen === 'pause') resume();
 };
+function resume() {
+  paused = false;
+  screen = null;
+  screens.close();
+}
+/** ポーズ：ゲームを止めてメニューを出す */
+function showPause() {
+  paused = true;
+  screen = 'pause';
+  screens.pause({
+    canCheckpoint: race.state === 'racing',
+    onResume: resume,
+    onCheckpoint: () => {
+      resume();
+      input.onCheckpoint();
+    },
+    onRestart: () => {
+      resume();
+      restart();
+    },
+    onSettings: () => screens.settings({ onBack: showPause }),
+    onTitle: () => {
+      paused = false;
+      showTitle();
+    },
+  });
+}
 
 // 描画の補間用に、直前と現在のステップの姿勢を持つ
 const prev = new Float64Array(9);
@@ -773,13 +801,7 @@ function drawHud(dt: number) {
     ctx.fillStyle = '#fff';
     ctx.fillText(text, W / 2, y);
   };
-  if (paused) {
-    msg('一時停止中（Esc / Ⅱ で再開）', H / 2, 16);
-    // 縦画面でもはみ出さないよう1行ずつ
-    msg(input.isTouch ? '⚑ CP：直前のチェックポイントに戻る' : 'T：直前のチェックポイントに戻る', H / 2 + 32 * hudScale(), 12);
-    msg(input.isTouch ? '↺：最初からやり直し' : 'R：最初からやり直し', H / 2 + 60 * hudScale(), 12);
-  }
-  else if (!audio.ctx) msg('タップかキーを押すと音が出ます', H * 0.22);
+  if (!paused && !audio.ctx) msg('タップかキーを押すと音が出ます', H * 0.22);
   // タッチ端末の縦画面のときだけ、画面上部に数秒だけ出す
   const portrait = input.isTouch && H > W * 1.05;
   if (portrait && !wasPortrait) rotateHint = 4;

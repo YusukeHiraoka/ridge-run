@@ -1,3 +1,4 @@
+import { settings } from '../game/settings';
 import { T } from '../config/tuning';
 
 // なめらかなノイズ（無理数比のsinの重ね合わせ）。揺れをガタガタではなく「ブルッ」とさせる
@@ -71,7 +72,7 @@ export class Camera {
     this.punch += this.punchVel * dt;
 
     this.trauma = Math.max(0, this.trauma - T.traumaDecay * dt);
-    const shake = this.trauma * this.trauma * T.shakeScale;
+    const shake = this.trauma * this.trauma * T.shakeScale * settings.shake;
     const f = this.time * T.shakeFreq;
     this.viewX = this.x + T.shakeMaxOffset * shake * noise(f, 1.3);
     this.viewY = this.y + T.shakeMaxOffset * shake * noise(f, 7.1);
@@ -80,6 +81,6 @@ export class Camera {
     base = Math.max(base, 15 / this.aspect); // 縦画面でも横に15mは見せる
     this.wideH += (this.wideTarget - this.wideH) * Math.min(1, dt * (this.wideTarget > this.wideH ? 0.9 : 0.6));
     base = Math.max(base, this.wideH);
-    this.viewHeight = base * (1 + this.punch * Math.min(1, T.shakeScale));
+    this.viewHeight = base * (1 + this.punch * Math.min(1, T.shakeScale * settings.shake));
   }
 }
