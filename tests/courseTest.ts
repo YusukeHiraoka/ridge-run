@@ -110,7 +110,7 @@ function skilled(g: Game, tech: Technique, marks: number[]): BikeInput {
   if (!grounded) {
     // 空中：着地する斜面に車体の角度を合わせる（回転の勢いも見越す）
     const target = landingSlope(g, s) + (tech.airBias ?? 0.03);
-    const e = target - (s.a + s.w * 0.12);
+    const e = target - (s.a + s.w * 0.25);
     lean = e < -0.04 ? 1 : e > 0.04 ? -1 : 0;
     throttle = false;
   } else {
@@ -355,11 +355,12 @@ course.obstacles.forEach((o, i) => {
 
 // ───────── 6. 後半のジャンプで、空中で回転するとフリップが判定され、点が入るか ─────────
 {
-  console.log(`\n## 6. 後半のジャンプで、空中で回転する入力をするとフリップが判定され、スコアが入るか\n`);
+  console.log(`\n## 6. 空中で回転する入力をするとフリップが判定され、スコアが入るか（ダブル＆トリプルでもきれいに1回転できる）\n`);
   console.log('| ジャンプ | 操作 | 回転 | 判定 | 着地 | スコア | 結果 |');
   console.log('|---|---|---|---|---|---|---|');
   /** 障害物の手前から走り、空中で回転させる。aim：1回転したら着地の斜面に合わせる、hold：空中ずっと押し続ける */
-  const flipRun = (id: string, speed: number, dir: 1 | -1, mode: 'aim' | 'hold') => {
+  /** ant：回転を止めはじめる先読み（秒）。大きいほど早めに逆へ押す */
+  const flipRun = (id: string, speed: number, dir: 1 | -1, mode: 'aim' | 'hold', ant = 0.15, turns = 1) => {
     const g = new Game(course);
     const oi = course.obstacles.findIndex((q) => q.id === id);
     g.respawn(course.obstacles[oi].at);
@@ -379,8 +380,8 @@ course.obstacles.forEach((o, i) => {
       let inp: BikeInput;
       if (air) {
         const slope = landingSlope(g, s);
-        const target = Math.round((a0 - slope) / (2 * Math.PI)) * 2 * Math.PI + slope + dir * 2 * Math.PI + 0.03;
-        const e = target - (unwrapped + s.w * 0.15);
+        const target = Math.round((a0 - slope) / (2 * Math.PI)) * 2 * Math.PI + slope + dir * turns * 2 * Math.PI + 0.03;
+        const e = target - (unwrapped + s.w * ant);
         inp = { throttle: false, brake: false, lean: mode === 'hold' ? -dir : e > 0.05 ? -1 : e < -0.05 ? 1 : 0 };
       } else inp = { throttle: b.speed < speed, brake: b.speed > speed + 1.5, lean: 0 };
       if (inp.throttle) inp.brake = false;
@@ -393,17 +394,22 @@ course.obstacles.forEach((o, i) => {
     }
     return { e: null, crash: null };
   };
-  const cases: [string, string, number, 1 | -1, 'aim' | 'hold', boolean][] = [
-    ['bigjump', 'バク転して着地の坂に合わせる', 20.5, 1, 'aim', false],
-    ['triple', '前傾を押し続ける（速すぎて叩きつける）', 18, -1, 'hold', true],
+  // [障害物, 操作, 速さ, 向き, 操作のしかた, 乱れた着地になるはずか, 先読み, 回転数]
+  const cases: [string, string, number, 1 | -1, 'aim' | 'hold', boolean, number, number][] = [
+    ['triple', '時速58kmで前転し、着地の坂に合わせる', 16, -1, 'aim', false, 0.1, 1],
+    ['triple', '時速58kmでバク転し、早めに止める', 16, 1, 'aim', false, 0.3, 1],
+    ['bigjump', 'バク転して着地の坂に合わせる', 20, 1, 'aim', false, 0.15, 1],
+    ['bigjump', '2回転のバク転（がんばれば出る）', 20.5, 1, 'aim', false, 0.2, 2],
+    ['downjump', '前傾を押し続ける（回りすぎて前輪から）', 12, -1, 'hold', true, 0.15, 1],
   ];
-  for (const [id, how, sp, dir, mode, rough] of cases) {
-    const r = flipRun(id, sp, dir, mode);
+  for (const [id, how, sp, dir, mode, rough, ant, turns] of cases) {
+    const r = flipRun(id, sp, dir, mode, ant, turns);
     const name = course.obstacles.find((q) => q.id === id)!.name;
     const j = r.e ? judgeAir(r.e) : null;
     const pts = r.e && j ? scoreAir(r.e, j.word) : 0;
     const wantFlip = T.scoreFlip * (rough ? 0.5 : 1);
-    const ok = !!r.e && !!j && j.word.includes(dir > 0 ? 'BACKFLIP' : 'FRONTFLIP') && !!j.small === rough && pts >= wantFlip;
+    const ok =
+      !!r.e && !!j && j.word.includes(dir > 0 ? 'BACKFLIP' : 'FRONTFLIP') && (turns < 2 || j.word.startsWith('DOUBLE')) && !!j.small === rough && pts >= wantFlip;
     if (!ok) failed++;
     const rot = r.e ? `${Math.round((r.e.rot * 180) / Math.PI)}°` : '-';
     console.log(`| ${name} | ${how} | ${rot} | ${j ? j.word + (j.small ? '（小さく）' : '') : r.crash ? `✗ ${r.crash}` : '出ない'} | ${r.e ? (r.e.rough ? '乱れ' : 'OK') : '-'} | ${pts} | ${ok ? 'OK' : '**NG**'} |`);
