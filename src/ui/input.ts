@@ -6,12 +6,15 @@ export class Input {
   private touch = { throttle: false, brake: false, fwd: false, back: false };
   onRestart = () => {};
   onPause = () => {};
+  /** 直前のチェックポイントに戻る（T キー・⚑ ボタン） */
+  onCheckpoint = () => {};
   /** タッチ端末か（縦画面の案内を出すかどうかに使う） */
   readonly isTouch = 'ontouchstart' in window || matchMedia('(pointer: coarse)').matches;
 
   constructor() {
     window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyR' && !e.repeat) this.onRestart();
+      if (e.code === 'KeyT' && !e.repeat) this.onCheckpoint();
       if (e.code === 'Escape' && !e.repeat) this.onPause();
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
       this.keys.add(e.code);
@@ -84,6 +87,8 @@ export class Input {
       });
     tap(mk('↺', `right: calc(16px + ${padR}); top: calc(12px + ${padT});`, 'sm'), () => this.onRestart());
     tap(mk('Ⅱ', `right: calc(82px + ${padR}); top: calc(12px + ${padT});`, 'sm'), () => this.onPause());
+    // 直前のチェックポイントに戻る（旗の印で、↺ の最初からやり直しと見分ける）
+    tap(mk('⚑ CP', `right: calc(148px + ${padR}); top: calc(12px + ${padT}); color: #9cf2a8; border-color: rgba(156,242,168,0.7);`, 'sm'), () => this.onCheckpoint());
   }
 }
 

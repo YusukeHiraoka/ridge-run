@@ -177,6 +177,17 @@ function restart() {
   snapshot(curr);
   cam.snap(curr[0], curr[1]);
 }
+input.onCheckpoint = () => {
+  if (screen || paused) return;
+  if (!race.rewind()) return;
+  combo = 0; // コンボはここで切れる
+  rider.snap();
+  tricks.clear();
+  trick('CHECKPOINT', 'gate');
+  snapshot(prev);
+  snapshot(curr);
+  cam.snap(curr[0], curr[1]);
+};
 input.onPause = () => {
   if (!screen) paused = !paused;
 };
@@ -546,7 +557,12 @@ function drawHud(dt: number) {
     ctx.fillStyle = '#fff';
     ctx.fillText(text, W / 2, y);
   };
-  if (paused) msg('一時停止中（Esc / Ⅱ で再開）', H / 2, 16);
+  if (paused) {
+    msg('一時停止中（Esc / Ⅱ で再開）', H / 2, 16);
+    // 縦画面でもはみ出さないよう1行ずつ
+    msg(input.isTouch ? '⚑ CP：直前のチェックポイントに戻る' : 'T：直前のチェックポイントに戻る', H / 2 + 32 * hudScale(), 12);
+    msg(input.isTouch ? '↺：最初からやり直し' : 'R：最初からやり直し', H / 2 + 60 * hudScale(), 12);
+  }
   else if (!audio.ctx) msg('タップかキーを押すと音が出ます', H * 0.22);
   // タッチ端末の縦画面のときだけ、画面上部に数秒だけ出す
   const portrait = input.isTouch && H > W * 1.05;

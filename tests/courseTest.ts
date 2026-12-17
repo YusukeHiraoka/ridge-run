@@ -389,6 +389,33 @@ course.obstacles.forEach((o, i) => {
     race.restart();
     row('リスタート後のカウントダウン＋GO後3秒', drift(race.game, () => race.step(none), 6));
   }
+  // T キー（直前のチェックポイントに戻る）
+  {
+    const checks: [string, boolean][] = [];
+    const race = new Race(new Game(course));
+    const g = race.game;
+    const none2: BikeInput = { throttle: false, brake: false, lean: 0 };
+    while (race.state === 'countdown') race.step(none2);
+    for (let i = 0; i < 1 * HZ; i++) race.step({ throttle: true, brake: false, lean: 0 });
+    checks.push(['カウントダウン中は戻れない（走り出す前）', !new Race(new Game(course)).rewind()]);
+    checks.push(['チェックポイント前ならスタートに戻る', race.rewind() && Math.abs(g.bike.chassis.getPosition().x - course.start) < 0.5]);
+    // 最初のチェックポイントを越えるまで走る
+    for (let i = 0; i < 20 * HZ && g.checkpoint < 0; i++) race.step({ throttle: true, brake: false, lean: 1 });
+    for (let i = 0; i < 1 * HZ; i++) race.step({ throttle: true, brake: false, lean: 0 });
+    const t0 = race.time;
+    const ok1 = race.rewind();
+    const cpx = course.obstacles[0].at;
+    checks.push(['直前のチェックポイントに戻る', ok1 && Math.abs(g.bike.chassis.getPosition().x - cpx) < 0.5]);
+    checks.push(['0.5秒以内にもう一度押しても無視', !race.rewind()]);
+    const d = drift(g, () => race.step(none2), 3);
+    checks.push([`戻ったあと何も押さなければ動かない（前後 ${(d.maxD * 100).toFixed(1)}cm）`, d.maxD <= LIMIT]);
+    checks.push(['タイムは止まらずに進む', race.time > t0 + 2.9]);
+    checks.push(['0.5秒たてばまた戻れる', race.rewind()]);
+    for (const [name, ok] of checks) {
+      if (!ok) failed++;
+      console.log(`| T キー：${name} | | | ${ok ? 'OK' : '**NG**'} |`);
+    }
+  }
   // 各チェックポイントから再開（クラッシュ後と同じ）して何も押さずに3秒
   const g = new Game(course);
   course.obstacles.forEach((o, i) => {

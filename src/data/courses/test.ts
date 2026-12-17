@@ -217,26 +217,32 @@ function build(): CourseData {
 
   // ⑧ ロックガーデン：大小の岩。ラインを選び、跳ねるバイクをアクセルと体重移動で抑える
   const rocks = obstacle({ id: 'rocks', name: 'ロックガーデン', sign: '岩は一定の速さで、前輪を軽く', tip: '時速15kmくらいを保ち、少し後傾して前輪を軽くする。大きな岩の手前では後傾＋アクセルで前輪を上げ、乗ったら前傾。速すぎると跳ねて前に回る' }, 14);
-  const rockLine = (len: number, gap: number, rMin: number, rMax: number, outK: number) => {
+  // 小さな岩は3〜4個ずつ寄せて置き、かたまりの間は平らな地面を1.4〜1.6mあける。
+  // 間が1m前後だとタイヤ（直径72cm）が2つの岩の間にはまって動けなくなるため
+  const rockLine = (len: number, rMin: number, rMax: number, outK: number) => {
     const end = x + len;
     while (x < end) {
-      const r = rMin + rng() * (rMax - rMin);
-      putRock(0, r, r * outK);
-      flat(gap * (0.7 + rng() * 0.6));
+      const n = 3 + Math.floor(rng() * 2);
+      for (let i = 0; i < n; i++) {
+        const r = rMin + rng() * (rMax - rMin);
+        putRock(0, r, r * outK);
+        flat(r * 1.4);
+      }
+      flat(1.4 + rng() * 0.2);
     }
   };
-  rockLine(10, 0.9, 0.12, 0.22, 1.1); // 小さい岩の連続（跳ねる）
+  rockLine(10, 0.12, 0.22, 1.1); // 小さい岩の連続（跳ねる）
   flat(2);
   putRock(0, 0.55, 0.62); // 大きな岩（前輪を上げる）
   rocks.marks.push(x - 0.55);
   flat(4);
-  rockLine(8, 1.1, 0.15, 0.28, 1.0);
+  rockLine(8, 0.15, 0.28, 1.0);
   flat(2);
   putRock(0, 0.5, 0.5);
   putRock(0.75, 0.4, 0.75); // 2つ重なった岩の段
   rocks.marks.push(x - 0.5);
   flat(4);
-  rockLine(7, 0.9, 0.12, 0.24, 1.1);
+  rockLine(7, 0.12, 0.24, 1.1);
   flat(12);
 
   // ⑦ ステップアップ：高い段差を登る

@@ -63,6 +63,23 @@ export class Race {
   }
 
   /** 1ステップ進める（カウントダウン中・ゴール後は入力を受け付けない） */
+  /** 最後にチェックポイントへ戻ったステップ（連打を無視するため） */
+  private rewindAt = -1e9;
+  /** 戻ったあと、何か押すまでその場に固定する */
+  private holdUntilInput = false;
+
+  /**
+   * 直前に通過したチェックポイント（まだなければスタート）に戻る。タイムは止めない（戻った分がタイムロス）。
+   * 走行中だけ。戻った直後 0.5 秒は押しても無視する。戻ったら true
+   */
+  rewind() {
+    if (this.state !== 'racing' || this.steps - this.rewindAt < 0.5 / STEP) return false;
+    this.rewindAt = this.steps;
+    this.game.respawn(this.game.checkpointX());
+    this.holdUntilInput = true;
+    return true;
+  }
+
   step(input: BikeInput) {
     const g = this.game;
     const from = g.events.length;
@@ -84,7 +101,8 @@ export class Race {
       g.step(idle);
       return;
     }
-    g.hold = false;
+    if (this.holdUntilInput && (input.throttle || input.brake || input.lean !== 0)) this.holdUntilInput = false;
+    g.hold = this.holdUntilInput;
     g.step(input);
     this.steps++;
     if (this.steps % GHOST_EVERY === 0) this.record();
@@ -164,9 +182,11 @@ export function ghostAt(ghost: Float32Array, time: number, out: Float64Array) {
   if (n < 2 || f < 0 || f > n - 1) return null;
   const i = Math.min(n - 2, Math.floor(f));
   const k = f - i;
+  // チェックポイントに戻った・クラッシュから再開したコマの間は、なめらかにつながず瞬間移動させる
+  const jump = Math.abs(ghost[(i + 1) * GHOST_STRIDE] - ghost[i * GHOST_STRIDE]) > 2;
   for (let j = 0; j < GHOST_STRIDE; j++) {
     const a = ghost[i * GHOST_STRIDE + j];
-    out[j] = a + (ghost[(i + 1) * GHOST_STRIDE + j] - a) * k;
+    out[j] = jump ? (k < 0.5 ? a : ghost[(i + 1) * GHOST_STRIDE + j]) : a + (ghost[(i + 1) * GHOST_STRIDE + j] - a) * k;
   }
   return out;
 }

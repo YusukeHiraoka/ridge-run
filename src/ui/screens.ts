@@ -109,7 +109,7 @@ export class Screens {
         <button class="rr-btn" data-a="name">${p.name ? '名前・色を変える' : 'プレイヤー名を登録'}</button>
         <button class="rr-btn" data-a="transfer">引き継ぎコード</button>
       </div>
-      ${'ontouchstart' in window ? '' : '<div class="rr-sub" style="margin-top:8px">キーボード：→ アクセル ／ ← ブレーキ ／ ↑↓ 体重移動 ／ R やり直し</div>'}`);
+      ${'ontouchstart' in window ? '' : '<div class="rr-sub" style="margin-top:8px">キーボード：→ アクセル ／ ← ブレーキ ／ ↑↓ 体重移動 ／ T チェックポイントに戻る ／ R 最初から</div>'}`);
     this.on(el, '[data-a=start]', o.onStart);
     this.on(el, '[data-a=rank]', o.onRanking);
     this.on(el, '[data-a=name]', o.onName);

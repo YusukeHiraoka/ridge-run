@@ -47,7 +47,7 @@ export function drawRaceHud(ctx: CanvasRenderingContext2D, W: number, H: number,
   const tw = 150 * k;
   const th = 40 * k;
   const cx = cw / 2;
-  const buttonsLeft = cw - 140 - safe.r;
+  const buttonsLeft = cw - 206 - safe.r; // 右上のボタン3つ（⚑ CP・Ⅱ・↺）の左端
   let top = 8 + safe.t;
   // 右に出す「ベスト・メダル」の文字（約110px）まで含めて、ボタンにかかるなら下げる
   if (touch && cx + tw / 2 + 8 * k + 110 * k > buttonsLeft) top = 62 + safe.t;
