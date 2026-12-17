@@ -1,4 +1,5 @@
 import { drawBike, type BikePose } from './draw';
+import { bikeInfo } from '../data/bikes';
 import { Rider } from './rider';
 import { ghostAt } from '../game/race';
 
@@ -18,7 +19,7 @@ export class GhostView {
   }
 
   /** ワールド座標の変換がかかった ctx に描く。ppm：1mあたりのピクセル */
-  draw(ctx: CanvasRenderingContext2D, ghost: Float32Array, time: number, dt: number, ppm: number) {
+  draw(ctx: CanvasRenderingContext2D, ghost: Float32Array, time: number, dt: number, ppm: number, bike = 'trail') {
     const g = ghostAt(ghost, time, this.buf);
     this.visible = !!g;
     if (!g) return;
@@ -35,7 +36,7 @@ export class GhostView {
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, size, size);
     c.setTransform(ppm, 0, 0, -ppm, size / 2 - cx * ppm, size / 2 + cy * ppm);
-    drawBike(c, pose, joints, 0);
+    drawBike(c, pose, joints, 0, bikeInfo(bike).look); // 記録したときのバイクの見た目
     // 白っぽい水色に寄せて「ゴーストらしく」する
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.globalCompositeOperation = 'source-atop';

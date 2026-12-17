@@ -1,5 +1,5 @@
 import { Body, Circle, Polygon, Vec2, WheelJoint, World } from 'planck';
-import { T } from '../config/tuning';
+import { T, bikeStat, type BikeId, type BikeKey } from '../config/tuning';
 
 /** 車体ローカル座標（m, y上向き, 右が前）でのバイクの形 */
 export const GEO = {
@@ -24,7 +24,7 @@ export const REAR_AXIS = norm(-0.08, 1);
 
 /** ギア比：ホイール角速度 (rad/s) × 比 = エンジン回転数 */
 const GEARS = [440, 300, 225, 175, 140];
-const CHASSIS_MASS = 150; // 車体＋ライダー
+const CHASSIS_MASS = 150; // 車体＋ライダー（バイクごとの重さの倍率を掛ける）
 const WHEEL_DENSITY = 25;
 const CLUTCH_RPM = 4200; // 発進時に半クラッチで回転数がここまで上がる
 
@@ -60,8 +60,26 @@ export class Bike {
   bottomOut = 0;
   /** 駆動でフロントを持ち上げる力（ウィリー・ループアウトのもと） */
   private liftTorque = 0;
+  /** 浮いてからの時間（空中での回しやすさの差は、少し飛んでから効かせる） */
+  private airTime = 0;
 
-  constructor(world: World, x: number, y: number) {
+  /** バイクごとの性能（調整パネルで変えた値がその場で効く） */
+  st(k: BikeKey) {
+    return bikeStat(this.id, k);
+  }
+  get mass() {
+    return CHASSIS_MASS * this.st('mass');
+  }
+  /** このバイクの最高回転 */
+  get maxRpm() {
+    return this.st('maxRpm');
+  }
+  /** ギア比：最高回転が高いバイクは同じ速さで回転も高い。最高速の倍率で全体を伸ばす */
+  ratio(g: number) {
+    return (GEARS[g] * (this.maxRpm / T.maxRpm)) / this.st('topSpeed');
+  }
+
+  constructor(world: World, x: number, y: number, readonly id: BikeId = 'trail') {
     this.chassis = world.createBody({ type: 'dynamic', position: new Vec2(x, y) });
     this.chassis.createFixture({
       shape: new Polygon([
@@ -149,11 +167,11 @@ export class Bike {
   private applyMass() {
     const cx = -0.02 + T.leanShift * this.lean;
     const cy = 0.22;
-    const iCenter = CHASSIS_MASS * 0.42 * 0.42;
+    const m = this.mass;
     this.chassis.setMassData({
-      mass: CHASSIS_MASS,
+      mass: m,
       center: new Vec2(cx, cy),
-      I: iCenter + CHASSIS_MASS * (cx * cx + cy * cy),
+      I: m * 0.42 * 0.42 + m * (cx * cx + cy * cy),
     });
   }
 
@@ -162,6 +180,7 @@ export class Bike {
    * hold：その場に固定（カウントダウン中など）。両輪をロックして動かさず、アクセルは空ぶかしの音だけ
    */
   update(input: BikeInput, dt: number, active: boolean, hold = false) {
+    this.airTime = this.grounded ? 0 : this.airTime + dt;
     const targetLean = active && !hold ? input.lean : 0;
     this.lean += Math.max(-dt * 7, Math.min(dt * 7, targetLean - this.lean));
     this.applyMass();
@@ -171,24 +190,29 @@ export class Bike {
 
     // ── エンジン回転数とギア ──
     const wheelOmega = -this.rear.getAngularVelocity(); // 前進が正
-    let wheelRpm = Math.abs(wheelOmega) * GEARS[this.gear];
+    // 変速の回転数は最高回転に合わせて伸び縮みさせる
+    const maxRpm = this.maxRpm;
+    const rk = maxRpm / T.maxRpm;
+    let wheelRpm = Math.abs(wheelOmega) * this.ratio(this.gear);
     const rearGrounded = this.rearContacts > 0;
-    if (wheelRpm < T.shiftDownRpm && this.gear > 0) {
+    if (wheelRpm < T.shiftDownRpm * rk && this.gear > 0) {
       this.gear--;
-      wheelRpm = Math.abs(wheelOmega) * GEARS[this.gear];
+      wheelRpm = Math.abs(wheelOmega) * this.ratio(this.gear);
     }
     if (this.shiftCut > 0) this.shiftCut -= dt;
     // 空中では変速しない（空転で回転数が一気に上がるのを音で聞かせる）
-    if (wheelRpm > T.shiftUpRpm && this.gear < GEARS.length - 1 && rearGrounded && this.throttle > 0.3 && this.shiftCut <= 0) {
+    // 後輪だけ空転していて車体が進んでいないときは上げない（段差に引っかかって空転しても1速で粘る）
+    const spinning = this.speed < Math.abs(wheelOmega) * GEO.wheelR * 0.5;
+    if (wheelRpm > T.shiftUpRpm * rk && this.gear < GEARS.length - 1 && rearGrounded && this.throttle > 0.3 && this.shiftCut <= 0 && !spinning) {
       this.gear++;
       this.shiftCut = T.shiftCutTime;
     }
-    const clutch = this.gear === 0 ? T.idleRpm + this.throttle * (CLUTCH_RPM - T.idleRpm) : T.idleRpm;
-    const targetRpm = Math.min(T.maxRpm, Math.max(clutch, Math.abs(wheelOmega) * GEARS[this.gear]));
+    const clutch = this.gear === 0 ? T.idleRpm + this.throttle * (CLUTCH_RPM * rk - T.idleRpm) : T.idleRpm;
+    const targetRpm = Math.min(maxRpm, Math.max(clutch, Math.abs(wheelOmega) * this.ratio(this.gear)));
     this.rpm += (targetRpm - this.rpm) * Math.min(1, dt * (targetRpm > this.rpm ? 16 : 10));
 
     // リミッター：上限に当たったら細かく点火を切る
-    if (this.rpm > T.maxRpm * 0.975 && this.throttle > 0.5) {
+    if (this.rpm > maxRpm * 0.975 && this.throttle > 0.5) {
       this.limiterTimer += dt;
       this.limiterCut = this.limiterTimer % 0.09 < 0.04;
     } else {
@@ -223,22 +247,30 @@ export class Bike {
       fj.enableMotor(false);
       const cut = this.shiftCut > 0 || this.limiterCut;
       if (this.throttle > 0.02 && !cut) {
-        const rn = this.rpm / T.maxRpm;
-        const curve = 0.72 + 0.28 * Math.sin(Math.PI * Math.min(1, rn * 1.15));
-        rj.setMotorSpeed(-T.maxRpm / GEARS[this.gear]);
-        const torque = T.driveTorque * this.throttle * curve * (GEARS[this.gear] / GEARS[0]);
+        // トルクの出方：低い回転での残り方（lowEnd）がバイクごとに違う。粘るバイクは低い回転から力が出る
+        const rn = this.rpm / maxRpm;
+        const low = this.st('lowEnd');
+        const curve = low + (1 - low) * Math.sin(Math.PI * Math.min(1, rn * 1.15));
+        rj.setMotorSpeed(-maxRpm / this.ratio(this.gear));
+        // 1速ではパワーの上乗せをしない（止まった状態から開けただけで、ひっくり返るほどウィリーしないように）
+        const power = this.gear === 0 ? Math.min(1, this.st('power')) : this.st('power');
+        const torque = T.driveTorque * power * this.throttle * curve * (GEARS[this.gear] / GEARS[0]);
         rj.setMaxMotorTorque(torque);
-        this.liftTorque = this.rearContacts > 0 ? torque * T.wheelieGain : 0;
+        // 駆動でフロントが持ち上がる力は、パワーの倍率を掛けない（パワーのあるバイクがすぐひっくり返らないように）。
+        // 前輪の上げやすさ（lift）は、体重移動で回す力のほうに掛ける
+        this.liftTorque = this.rearContacts > 0 ? (torque / power) * T.wheelieGain * this.st('mass') : 0; // 軽いバイクほど回りやすくならないよう重さを掛ける
       } else {
         rj.setMotorSpeed(0);
         rj.setMaxMotorTorque(T.engineBrake);
       }
     }
 
-    rj.setSpringFrequencyHz(T.rearHz);
-    rj.setSpringDampingRatio(T.rearDamp);
-    fj.setSpringFrequencyHz(T.frontHz);
-    fj.setSpringDampingRatio(T.frontDamp);
+    const hz = this.st('suspHz');
+    const damp = this.st('suspDamp');
+    rj.setSpringFrequencyHz(T.rearHz * hz);
+    rj.setSpringDampingRatio(T.rearDamp * damp);
+    fj.setSpringFrequencyHz(T.frontHz * hz);
+    fj.setSpringDampingRatio(T.frontDamp * damp);
     this.chassis.setAngularDamping(this.grounded ? 0.3 : T.airSpinDamp);
     this.bottomOut = 0;
   }
@@ -246,7 +278,11 @@ export class Bike {
   /** 物理のサブステップごと：力は step のたびに消えるので毎回かける */
   substep(h: number) {
     // 体重移動
-    this.chassis.applyTorque(-this.lean * (this.grounded ? T.leanTorqueGround : T.leanTorqueAir) + this.liftTorque);
+    // 重さに合わせて回す力も変える（重さで回しにくさが変わらないように）。空中の回しやすさ・前輪の上げやすさはバイクごと
+    // 空中の回しやすさの差は、浮いて0.3秒かけて効かせる（丸太で跳ねたくらいの小さな浮きでは差を出さない）
+    const air = 1 + (this.st('airSpin') - 1) * Math.min(1, this.airTime / 0.3);
+    const k = this.st('mass') * (this.grounded ? this.st('lift') : air);
+    this.chassis.applyTorque(-this.lean * (this.grounded ? T.leanTorqueGround : T.leanTorqueAir) * k + this.liftTorque);
     // 底づき・伸びきりのストッパー（WheelJoint には制限がないので自前で）
     this.stop(this.frontJoint, this.front, FRONT_AXIS, T.frontTravel, h);
     this.stop(this.rearJoint, this.rear, REAR_AXIS, T.rearTravel, h);
@@ -260,7 +296,7 @@ export class Bike {
     const vw = wheel.getLinearVelocity();
     const vc = this.chassis.getLinearVelocityFromWorldPoint(p);
     const sp = (vw.x - vc.x) * axis.x + (vw.y - vc.y) * axis.y;
-    const mEff = 1 / (1 / wheel.getMass() + 1 / CHASSIS_MASS);
+    const mEff = 1 / (1 / wheel.getMass() + 1 / this.mass);
     let dv = 0;
     if (tr + sp * dt > travel && sp > 0) {
       // 次のステップで限界を越えるなら、越えない速さまで止める（越えていたら少し押し戻す）
@@ -319,6 +355,7 @@ export class Bike {
     this.limiterTimer = 0;
     this.limiterCut = false;
     this.liftTorque = 0;
+    this.airTime = 0;
     this.bottomOut = 0;
     this.squat = 0;
     this.squatVel = 0;

@@ -1,10 +1,10 @@
 // 端末（localStorage）に保存しているコースの記録の片づけ。
-// 自己ベスト・ゴースト（ridgerun.best.<コースID>）、記録一覧（ridgerun.records.<コースID>）、送信待ち（ridgerun.pending）。
+// 自己ベスト・ゴースト（ridgerun.best.<コースID>）、記録一覧（ridgerun.records.<コースID>）、バイクごとのベスト（ridgerun.bikebest.<コースID>）、送信待ち（ridgerun.pending）。
 // コースID にはバージョンが入っている（例：ridge-trial-v2）。地形を変えてバージョンを上げると、古い記録は別のコースとして扱われる
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
 
-const RECORD_PREFIXES = ['ridgerun.best.', 'ridgerun.records.'];
+const RECORD_PREFIXES = ['ridgerun.best.', 'ridgerun.records.', 'ridgerun.bikebest.'];
 const PENDING = 'ridgerun.pending';
 
 function keys(store: Store) {

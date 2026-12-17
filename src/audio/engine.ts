@@ -1,5 +1,8 @@
 import { T } from '../config/tuning';
 import { makeRng } from '../game/rng';
+import type { EngineVoice } from '../data/bikes';
+
+const PLAIN: EngineVoice = { brightness: 1, thump: 1, sub: 1, drive: 1, roughness: 1 };
 
 // 音の変化はすべて setTargetAtTime でなめらかにつなぐ（急に変えるとプチプチ鳴る）
 const SMOOTH = 0.03;
@@ -67,10 +70,10 @@ export class EngineSound {
     noise.start(0, this.rng() * 2);
   }
 
-  private updateShaper() {
-    if (this.shaperDrive === T.engineDrive) return;
-    this.shaperDrive = T.engineDrive;
-    const k = 0.5 + T.engineDrive;
+  private updateShaper(drive: number) {
+    if (this.shaperDrive === drive) return;
+    this.shaperDrive = drive;
+    const k = 0.5 + drive;
     const curve = new Float32Array(1024);
     for (let i = 0; i < curve.length; i++) {
       const x = (i / (curve.length - 1)) * 2 - 1;
@@ -79,27 +82,27 @@ export class EngineSound {
     this.shaper.curve = curve;
   }
 
-  /** 毎フレーム呼ぶ。rpm と開度から音を決める */
-  update(rpm: number, throttle: number, cut: boolean, airborne: boolean, running: boolean) {
+  /** 毎フレーム呼ぶ。rpm と開度から音を決める。maxRpm と voice はバイクごと（甲高い・粘る・トコトコ） */
+  update(rpm: number, throttle: number, cut: boolean, airborne: boolean, running: boolean, maxRpm = T.maxRpm, voice = PLAIN) {
     const now = this.ctx.currentTime;
-    this.updateShaper();
-    const rn = Math.min(1, Math.max(0, (rpm - T.idleRpm) / (T.maxRpm - T.idleRpm)));
+    this.updateShaper(T.engineDrive * voice.drive);
+    const rn = Math.min(1, Math.max(0, (rpm - T.idleRpm) / (maxRpm - T.idleRpm)));
     // 燃焼のばらつきで回転がわずかに揺れる
     this.jitter += ((this.rng() - 0.5) * 0.04 - this.jitter) * 0.2;
     const f = (rpm / 120) * (1 + this.jitter * (1 - rn)); // 4スト単気筒の爆発周波数
     this.osc.frequency.setTargetAtTime(f, now, SMOOTH);
     this.sub.frequency.setTargetAtTime(f * 0.5, now, SMOOTH);
     this.lfo.frequency.setTargetAtTime(f * 0.5, now, SMOOTH);
-    const depth = T.engineThump * (0.55 - 0.35 * rn);
+    const depth = Math.min(0.9, T.engineThump * voice.thump * (0.55 - 0.35 * rn));
     this.lfoDepth.gain.setTargetAtTime(depth, now, SMOOTH);
     this.am.gain.setTargetAtTime(1 - depth, now, SMOOTH);
-    this.subGain.gain.setTargetAtTime(T.engineSub * (0.9 - 0.5 * rn), now, SMOOTH);
+    this.subGain.gain.setTargetAtTime(T.engineSub * voice.sub * (0.9 - 0.5 * rn), now, SMOOTH);
 
     this.noiseBand.frequency.setTargetAtTime(500 + rn * 2600, now, SMOOTH);
-    this.noiseGain.gain.setTargetAtTime(T.engineRoughness * (0.15 + throttle * 0.5), now, SMOOTH);
+    this.noiseGain.gain.setTargetAtTime(T.engineRoughness * voice.roughness * (0.15 + throttle * 0.5), now, SMOOTH);
 
     // 開けると明るく荒い音、閉じるとこもった音。空中では負荷が抜けて少し軽い音
-    const cutoff = T.engineBrightness * (260 + throttle * 1700 + rn * 2400 + (airborne ? 500 : 0));
+    const cutoff = T.engineBrightness * voice.brightness * (260 + throttle * 1700 + rn * 2400 + (airborne ? 500 : 0));
     this.lowpass.frequency.setTargetAtTime(Math.min(16000, cutoff), now, 0.05);
     this.lowpass.Q.setTargetAtTime(T.engineResonance * (0.5 + throttle * 0.5), now, 0.05);
 

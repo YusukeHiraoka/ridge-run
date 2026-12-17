@@ -15,6 +15,7 @@ export interface BestRecord {
   time: number;
   splits: number[];
   ghost: Float32Array;
+  bike: string; // 記録したときのバイク（ゴーストの見た目）
 }
 
 export type StartKind = 'perfect' | 'good' | 'early' | null;
@@ -159,9 +160,10 @@ export class Race {
     const prevBest = this.best?.time ?? null;
     const newBest = prevBest === null || time < prevBest;
     if (newBest) {
-      this.best = { time, splits: [...this.splits], ghost: this.lastGhost };
+      this.best = { time, splits: [...this.splits], ghost: this.lastGhost, bike: this.game.bike.id };
       this.save();
     }
+    saveBikeBest(this.game.terrain.course.id, this.game.bike.id, time);
     this.result = { time, medal, prevBest, newBest };
     this.events.push({ type: 'finish' });
   }
@@ -174,7 +176,7 @@ export class Race {
   private save() {
     const b = this.best!;
     try {
-      this.store?.setItem(this.key, JSON.stringify({ v: 1, time: b.time, splits: b.splits, ghost: ghostToBase64(b.ghost) }));
+      this.store?.setItem(this.key, JSON.stringify({ v: 1, time: b.time, splits: b.splits, ghost: ghostToBase64(b.ghost), bike: b.bike }));
     } catch {
       // 容量いっぱいなどで保存できなくても、遊ぶのは続けられる
     }
@@ -189,10 +191,31 @@ export class Race {
       const bin = atob(o.ghost);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return { time: o.time, splits: o.splits, ghost: new Float32Array(bytes.buffer) };
+      return { time: o.time, splits: o.splits, ghost: new Float32Array(bytes.buffer), bike: o.bike ?? 'trail' }; // バイクを選べる前の記録はトレール
     } catch {
       return null; // 壊れたデータは無視する
     }
+  }
+}
+
+// ── バイクごとのベスト（自己ベストはバイクを問わず一番速いもの。こちらは記録一覧で見せる） ──
+const bikeBestKey = (course: string) => `ridgerun.bikebest.${course}`;
+export function loadBikeBest(course: string): Record<string, number> {
+  try {
+    return JSON.parse(localStorage.getItem(bikeBestKey(course)) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+function saveBikeBest(course: string, bike: string, time: number) {
+  try {
+    if (typeof localStorage === 'undefined') return; // テスト（node）では保存しない
+    const o = loadBikeBest(course);
+    if (o[bike] !== undefined && o[bike] <= time) return;
+    o[bike] = time;
+    localStorage.setItem(bikeBestKey(course), JSON.stringify(o));
+  } catch {
+    // 保存できなくても遊ぶのは続けられる
   }
 }
 

@@ -1,6 +1,11 @@
 import { fmtTime, type Medal } from '../game/race';
 import { loadRecords, type RunRecord } from '../game/records';
-import { bikeName } from '../data/bikes';
+import { BIKES, bikeName, bikeOwned, bikeBars } from '../data/bikes';
+import { BIKE_IDS, type BikeId } from '../config/tuning';
+import { GEO } from '../physics/bike';
+import { drawBike, type BikePose } from '../render/draw';
+import { Rider } from '../render/rider';
+import { loadBikeBest } from '../game/race';
 import { PLAYER_COLORS, registerName, transferCode, applyTransferCode, type Player } from '../net/player';
 import { courseRankingWithMe, overallRankingWithMe, type RankRow } from '../net/ranking';
 import { online, NetworkError } from '../net/supabase';
@@ -31,6 +36,20 @@ const css = `
 .rr-table tr.gap td { border: 0; padding: 0; text-align: center; color: rgba(255,255,255,0.5); }
 .rr-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
 .rr-tabs { display: flex; gap: 6px; justify-content: center; margin-bottom: 8px; }
+.rr-bikebox { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; }
+.rr-bikecol { flex: 1 1 300px; max-width: 380px; }
+.rr-bike { display: flex; align-items: center; justify-content: center; gap: 6px; touch-action: pan-y; user-select: none; }
+.rr-bike canvas { width: min(290px, 62vw); height: min(140px, 28vh); }
+.rr-arrow { font: inherit; font-size: 22px; font-weight: 900; color: #fff; background: #33465f; border: 0; border-radius: 50%; width: 40px; height: 40px;
+  cursor: pointer; touch-action: manipulation; flex: none; }
+.rr-bikename { font-size: 22px; font-weight: 900; margin-top: 2px; }
+.rr-bars { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; align-items: center; width: min(320px, 86%); margin: 6px auto 0; font-size: 12px; text-align: left; }
+.rr-bars i { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, #ff8a1f, #ffd23f); }
+.rr-bars s { display: block; height: 9px; border-radius: 5px; background: rgba(255,255,255,0.12); text-decoration: none; }
+.rr-gb { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 6px; font-size: 13px; font-weight: 700; }
+.rr-gb span { padding: 3px 9px; border-radius: 8px; }
+.rr-dots { margin-top: 4px; letter-spacing: 4px; color: rgba(255,255,255,0.35); }
+.rr-dots b { color: #ff8a1f; }
 .rr-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .rr-scroll .rr-table td.c { line-height: 1.15; }
 .rr-scroll .rr-table td.c .rr-sub { display: block; font-size: 10px; }
@@ -139,6 +158,118 @@ export class Screens {
     this.on(el, '[data-a=settings]', o.onSettings);
     this.on(el, '[data-a=course]', o.onCourse);
     el.querySelector<HTMLElement>('[data-a=start]')?.focus();
+  }
+
+  // ───────── バイクセレクト ─────────
+  bikes(o: { course: string; current: BikeId; onShow: (id: BikeId) => void; onPick: (id: BikeId) => void; onBack: () => void }) {
+    let i = Math.max(0, BIKE_IDS.indexOf(o.current));
+    const el = this.show(`
+      <h2 style="margin-bottom:2px">バイクを選ぶ</h2>
+      <div class="rr-bikebox">
+        <div class="rr-bikecol">
+          <div class="rr-bike">
+            <button class="rr-arrow" data-a="prev" aria-label="前のバイク">‹</button>
+            <canvas></canvas>
+            <button class="rr-arrow" data-a="next" aria-label="次のバイク">›</button>
+          </div>
+          <div class="rr-bikename"></div>
+          <div class="rr-sub kind"></div>
+          <div class="rr-dots"></div>
+        </div>
+        <div class="rr-bikecol">
+          <div class="rr-bars"></div>
+          <div class="rr-gb"></div>
+          <div class="rr-sub best" style="margin-top:4px"></div>
+        </div>
+      </div>
+      <div class="rr-btns"><button class="rr-btn main" data-a="go">このバイクで走る</button><button class="rr-btn" data-a="back">もどる</button></div>
+      ${'ontouchstart' in window ? '<div class="rr-sub">左右にスワイプで切り替え</div>' : '<div class="rr-sub">← → で切り替え ／ Enter で決定</div>'}`);
+    // 横画面では絵と性能を左右に並べる（縦画面では縦に積む）
+    el.querySelector<HTMLElement>('.rr-panel')!.style.width = 'min(760px, 96vw)';
+    const cv = el.querySelector('canvas')!;
+    const c = cv.getContext('2d')!;
+    const go = el.querySelector<HTMLButtonElement>('[data-a=go]')!;
+    const bests = loadBikeBest(o.course);
+    const rider = new Rider();
+    let since = 0; // 切り替えてからの時間（揺れと空ぶかし）
+    const show = (k: number) => {
+      i = (k + BIKE_IDS.length) % BIKE_IDS.length;
+      const id = BIKE_IDS[i];
+      const b = BIKES[id];
+      const owned = bikeOwned(id);
+      el.querySelector('.rr-bikename')!.textContent = b.name;
+      el.querySelector('.kind')!.textContent = b.kind;
+      el.querySelector('.rr-bars')!.innerHTML = bikeBars(id)
+        .map((r) => `<span>${r.label}</span><s><i style="width:${(r.v / 5) * 100}%"></i></s>`)
+        .join('');
+      el.querySelector('.rr-gb')!.innerHTML = `<span style="background:rgba(60,190,110,0.3)">得意：${esc(b.good)}</span><span style="background:rgba(230,80,60,0.3)">苦手：${esc(b.bad)}</span>`;
+      el.querySelector('.best')!.textContent = `このコースでのベスト ${bests[id] !== undefined ? fmtTime(bests[id]) : '--:--.--'}`;
+      el.querySelector('.rr-dots')!.innerHTML = BIKE_IDS.map((_, j) => (j === i ? '<b>●</b>' : '●')).join('');
+      go.disabled = !owned;
+      go.textContent = owned ? 'このバイクで走る' : 'まだ選べません';
+      since = 0;
+      o.onShow(id);
+    };
+    show(i);
+    this.on(el, '[data-a=prev]', () => show(i - 1));
+    this.on(el, '[data-a=next]', () => show(i + 1));
+    this.on(el, '[data-a=go]', () => o.onPick(BIKE_IDS[i]));
+    this.on(el, '[data-a=back]', o.onBack);
+    // スワイプ（横に40px以上動かしたら切り替え）
+    const box = el.querySelector<HTMLElement>('.rr-bike')!;
+    let downX: number | null = null;
+    box.addEventListener('pointerdown', (e) => (downX = e.clientX));
+    box.addEventListener('pointerup', (e) => {
+      if (downX !== null && Math.abs(e.clientX - downX) > 40) show(i + (e.clientX < downX ? 1 : -1));
+      downX = null;
+    });
+    const onKey = (e: KeyboardEvent) => {
+      if (this.root !== el) return window.removeEventListener('keydown', onKey, true);
+      if (e.key === 'ArrowLeft') show(i - 1);
+      else if (e.key === 'ArrowRight') show(i + 1);
+      else if (e.key === 'Enter' && !go.disabled) o.onPick(BIKE_IDS[i]);
+      else if (e.key === 'Escape') o.onBack();
+      else return;
+      e.preventDefault(); // Enter でボタンのクリックが二重に起きないように
+      e.stopPropagation(); // ゲームの操作（Escape で一時停止など）に渡さない
+    };
+    // 画面の中のキーはゲームに渡さないようにしているので、先（キャプチャ）で受け取る
+    window.addEventListener('keydown', onKey, true);
+    // バイクの絵：少し揺らし、切り替えた直後は空ぶかしで車体が震える
+    let last = performance.now();
+    const frame = (now: number) => {
+      if (this.root !== el) return;
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      since += dt;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.round(cv.clientWidth * dpr);
+      const h = Math.round(cv.clientHeight * dpr);
+      if (cv.width !== w || cv.height !== h) {
+        cv.width = w;
+        cv.height = h;
+      }
+      const ppm = Math.min(w / 2.9, h / 2.2);
+      const shake = since < 0.8 ? Math.sin(now * 0.09) * 0.006 * (1 - since / 0.8) : 0;
+      const ca = Math.sin(now * 0.002) * 0.03;
+      const cy = Math.sin(now * 0.004) * 0.015 + shake;
+      const rot = (p: { x: number; y: number }, dy: number) => ({ x: p.x * Math.cos(ca) - (p.y + dy) * Math.sin(ca), y: p.x * Math.sin(ca) + (p.y + dy) * Math.cos(ca) + cy });
+      const r = rot(GEO.rearAxle, 0.05);
+      const f = rot(GEO.frontAxle, 0.05);
+      const pose: BikePose = { cx: 0, cy, ca, rx: r.x, ry: r.y, ra: 0, fx: f.x, fy: f.y, fa: 0, rearSpin: 0, frontSpin: 0, lean: 0, squat: 0 };
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.clearRect(0, 0, w, h);
+      // 地面の影
+      c.fillStyle = 'rgba(0,0,0,0.3)';
+      c.beginPath();
+      c.ellipse(w / 2, h / 2 + 0.78 * ppm, 1.3 * ppm, 0.08 * ppm, 0, 0, Math.PI * 2);
+      c.fill();
+      c.setTransform(ppm, 0, 0, -ppm, w / 2, h / 2 + 0.05 * ppm);
+      drawBike(c, pose, rider.update(dt, 0, 0), 0, BIKES[BIKE_IDS[i]].look);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    go.focus();
   }
 
   // ───────── コース選択 ─────────
@@ -265,7 +396,12 @@ export class Screens {
       .join('');
     const el = this.show(`
       <h2>この端末の記録（${esc(courseName)}）</h2>
-      ${list.length ? `<table class="rr-table"><tr><th>順位</th><th>タイム</th><th>スコア</th><th>バイク</th><th>日時</th></tr>${rows}</table>` : '<div class="rr-sub">まだ記録がありません</div>'}
+      ${list.length ? `<div class="rr-scroll"><table class="rr-table"><tr><th>順位</th><th>タイム</th><th>スコア</th><th>バイク</th><th>日時</th></tr>${rows}</table></div>` : '<div class="rr-sub">まだ記録がありません</div>'}
+      <h2 style="margin-top:12px;font-size:15px">バイクごとのベスト</h2>
+      <table class="rr-table">${BIKE_IDS.map((id) => {
+        const t = loadBikeBest(course)[id];
+        return `<tr><td class="n">${esc(BIKES[id].name)}</td><td>${t !== undefined ? fmtTime(t) : '—'}</td></tr>`;
+      }).join('')}</table>
       <div class="rr-btns"><button class="rr-btn main" data-a="back">もどる</button></div>`);
     this.on(el, '[data-a=back]', onBack);
   }

@@ -1,4 +1,5 @@
 import { FRONT_AXIS, GEO } from '../physics/bike';
+import { BIKES, type BikeLook } from '../data/bikes';
 import type { Terrain } from '../physics/terrain';
 import type { Surface } from '../data/courses/test';
 import { drawRiderFar, drawRiderNear, type RiderJoints } from './rider';
@@ -204,11 +205,13 @@ function drawWheel(ctx: CanvasRenderingContext2D, x: number, y: number, ang: num
   ctx.restore();
 }
 
-const BODY = '#1fb5a5'; // 車体色（架空のチームカラー）
-const BODY_DARK = '#168478';
+// 車体の見た目はバイクごと（src/data/bikes.ts）
+const DEFAULT_LOOK: BikeLook = BIKES.trail.look;
 
 /** バイクとライダー。rider は車体ローカル座標の関節位置、dirt は泥の汚れ (0〜1) */
-export function drawBike(ctx: CanvasRenderingContext2D, p: BikePose, rider: RiderJoints, dirt: number) {
+export function drawBike(ctx: CanvasRenderingContext2D, p: BikePose, rider: RiderJoints, dirt: number, look: BikeLook = DEFAULT_LOOK) {
+  const BODY = look.body;
+  const dy = look.seatY - 0.45; // シートとリアフェンダーの高さ（モトクロッサーは高い）
   drawWheel(ctx, p.rx, p.ry, p.ra, p.rearSpin);
   drawWheel(ctx, p.fx, p.fy, p.fa, p.frontSpin);
 
@@ -248,11 +251,32 @@ export function drawBike(ctx: CanvasRenderingContext2D, p: BikePose, rider: Ride
   poly(ctx, [-0.38, 0.24, -0.78, 0.33, -0.8, 0.22, -0.4, 0.14], '#5e646d');
 
   // 外装（リアフェンダー・サイドカバー・シート・タンク）
-  poly(ctx, [-0.05, 0.38, -0.62, 0.43, -0.95, 0.47, -0.9, 0.4, -0.5, 0.27, -0.1, 0.2], '#f2f2ef');
-  poly(ctx, [-0.12, 0.36, -0.48, 0.38, -0.42, 0.24, -0.12, 0.22], BODY);
-  line(ctx, v(0.12, 0.45), v(-0.55, 0.46), 0.075, '#26282c');
-  poly(ctx, [0.44, 0.47, 0.08, 0.5, -0.02, 0.36, 0.16, 0.16, 0.4, 0.26], BODY);
-  poly(ctx, [0.36, 0.33, 0.18, 0.2, 0.12, 0.26, 0.3, 0.4], BODY_DARK);
+  poly(ctx, [-0.05, 0.38 + dy * 0.5, -0.62, 0.43 + dy, -0.95, 0.47 + dy * 1.6, -0.9, 0.4 + dy * 1.4, -0.5, 0.27, -0.1, 0.2], look.plastic);
+  if (look.light) {
+    // ナンバープレートとテールランプ（リアフェンダーの先）
+    poly(ctx, [-0.86, 0.4 + dy * 1.4, -0.98, 0.38 + dy * 1.4, -0.98, 0.22 + dy, -0.86, 0.24 + dy], '#d9dde2');
+    line(ctx, v(-0.95, 0.44 + dy * 1.5), v(-0.99, 0.43 + dy * 1.5), 0.05, '#d8332a');
+  }
+  poly(ctx, [-0.12, 0.36 + dy * 0.5, -0.48, 0.38 + dy, -0.42, 0.24, -0.12, 0.22], BODY);
+  line(ctx, v(0.12, 0.45 + dy * 0.6), v(-0.55, 0.46 + dy), look.tank === 'round' ? 0.095 : 0.075, '#26282c');
+  if (look.tank === 'round') {
+    // 丸くて大きいタンク（トレール）
+    ctx.fillStyle = BODY;
+    ctx.beginPath();
+    ctx.ellipse(0.22, 0.38, 0.27, 0.15, -0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = look.dark;
+    ctx.beginPath();
+    ctx.ellipse(0.24, 0.32, 0.16, 0.07, -0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(0.18, 0.45, 0.1, 0.03, -0.28, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    poly(ctx, [0.44, 0.47, 0.08, 0.5 + dy * 0.4, -0.02, 0.36, 0.16, 0.16, 0.4, 0.26], BODY);
+    poly(ctx, [0.36, 0.33, 0.18, 0.2, 0.12, 0.26, 0.3, 0.4], look.dark);
+  }
 
   // フロントフォーク：インナー（細い銀）がアウター（太い）に出入りして沈み込みが見える
   const A = FRONT_AXIS;
@@ -266,22 +290,29 @@ export function drawBike(ctx: CanvasRenderingContext2D, p: BikePose, rider: Ride
   const fe = add(fa, A, GEO.wheelR + 0.07);
   const px = A.y;
   const py = -A.x; // フォークに垂直（前向き）
-  ctx.strokeStyle = '#f2f2ef';
+  ctx.strokeStyle = look.plastic;
   ctx.lineWidth = 0.05;
   ctx.beginPath();
   ctx.moveTo(fe.x - px * 0.28, fe.y - py * 0.28 - 0.03);
   ctx.quadraticCurveTo(fe.x + px * 0.05, fe.y + py * 0.05 + 0.04, fe.x + px * 0.32, fe.y + py * 0.32 - 0.05);
   ctx.stroke();
-  // ゼッケン
-  poly(ctx, [0.5, 0.56, 0.62, 0.48, 0.58, 0.28, 0.47, 0.34], '#f2f2ef');
+  if (look.light) {
+    // ヘッドライト（ゼッケンの代わり）とハンドガード
+    poly(ctx, [0.5, 0.58, 0.64, 0.5, 0.6, 0.27, 0.47, 0.33], look.dark);
+    ctx.fillStyle = '#fff3b0';
+    ctx.beginPath();
+    ctx.ellipse(0.585, 0.42, 0.045, 0.07, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+  } else poly(ctx, [0.5, 0.56, 0.62, 0.48, 0.58, 0.28, 0.47, 0.34], look.plastic); // ゼッケン
   line(ctx, H, GEO.bar, 0.04, '#33373d');
   line(ctx, v(GEO.bar.x - 0.04, GEO.bar.y), v(GEO.bar.x + 0.05, GEO.bar.y + 0.01), 0.05, '#222');
+  if (look.light) line(ctx, v(GEO.bar.x + 0.02, GEO.bar.y + 0.02), v(GEO.bar.x + 0.12, GEO.bar.y - 0.04), 0.05, look.plastic);
 
   // 車体の泥汚れ（フェンダーとサイドカバー）
   if (dirt > 0.01) {
     ctx.globalAlpha = Math.min(0.8, dirt);
     ctx.fillStyle = '#5b3d24';
-    poly(ctx, [-0.55, 0.41, -0.95, 0.47, -0.9, 0.4, -0.5, 0.3], '#5b3d24');
+    poly(ctx, [-0.55, 0.41 + dy, -0.95, 0.47 + dy * 1.6, -0.9, 0.4 + dy * 1.4, -0.5, 0.3], '#5b3d24');
     for (let i = 0; i < 7; i++) {
       ctx.beginPath();
       ctx.arc(-0.15 - i * 0.05, 0.28 + ((i * 37) % 9) * 0.01, 0.015 + (i % 3) * 0.01, 0, Math.PI * 2);

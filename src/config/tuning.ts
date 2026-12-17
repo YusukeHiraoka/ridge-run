@@ -157,11 +157,91 @@ export const T = {
   startBoostAccel: 6, // ブーストの加速（m/s²。GOOD はこの6割）
   startBoostTime: 1.6, // ブーストの長さ（秒）
   startSpinTime: 0.8, // 早すぎたときに後輪が空転する長さ（秒）
+
+  // ── バイクごとの性能（mx＝ジンライ RX450、enduro＝ツチグモ EN300、trail＝マメシバ TR250） ──
+  // 倍率は上の共通の値に掛ける。trail（今までのバイク）がおおむね基準（1）
+  // power：トルク／topSpeed：最高速（ギア比）／lowEnd：低い回転でのトルクの残り方（0〜1、大きいほど粘る）／maxRpm：最高回転（音の高さ・変速）
+  // mass：重さ／gripHard・gripMud・gripRock：固い土・泥と水・岩や丸太のグリップ／spin：空転でグリップが落ちる量
+  // suspHz・suspDamp：サスの硬さ・減衰／airSpin：空中での回しやすさ／lift：前輪の上げやすさ／landTol：着地の許容範囲（大きいほど転びにくい）
+// landBoost：きれいな着地での加速（サスが硬く着地に強いバイクほど、着地から伸びる）
+  mx_power: 1.16,
+  mx_topSpeed: 1.07,
+  mx_lowEnd: 0.6,
+  mx_maxRpm: 12800,
+  mx_mass: 0.94,
+  mx_gripHard: 1.05,
+  mx_gripMud: 0.9,
+  mx_gripRock: 0.95,
+  mx_spin: 1.3,
+  mx_suspHz: 1.05,
+  mx_suspDamp: 1.05,
+  mx_airSpin: 1.2,
+  mx_lift: 0.9,
+  mx_landTol: 1.0,
+  mx_landBoost: 2.4,
+
+  enduro_power: 1.04,
+  enduro_topSpeed: 0.97,
+  enduro_lowEnd: 0.92,
+  enduro_maxRpm: 10000,
+  enduro_mass: 1.06,
+  enduro_gripHard: 1.03,
+  enduro_gripMud: 1.22,
+  enduro_gripRock: 1.25,
+  enduro_spin: 0.55,
+  enduro_suspHz: 0.9,
+  enduro_suspDamp: 0.95,
+  enduro_airSpin: 0.9,
+  enduro_lift: 1.0,
+  enduro_landTol: 1.05,
+  enduro_landBoost: 0.6,
+
+  trail_power: 1.0,
+  trail_topSpeed: 1.0,
+  trail_lowEnd: 0.72,
+  trail_maxRpm: 11000,
+  trail_mass: 1.0,
+  trail_gripHard: 1.0,
+  trail_gripMud: 1.0,
+  trail_gripRock: 1.05,
+  trail_spin: 1.0,
+  trail_suspHz: 1.0,
+  trail_suspDamp: 1.0,
+  trail_airSpin: 1.0,
+  trail_lift: 1.15,
+  trail_landTol: 1.3,
+  trail_landBoost: 1.0,
 };
+
+export type BikeId = 'mx' | 'enduro' | 'trail';
+export const BIKE_IDS: BikeId[] = ['mx', 'enduro', 'trail'];
+const BIKE_KEYS = ['power', 'topSpeed', 'lowEnd', 'maxRpm', 'mass', 'gripHard', 'gripMud', 'gripRock', 'spin', 'suspHz', 'suspDamp', 'airSpin', 'lift', 'landTol', 'landBoost'] as const;
+export type BikeKey = (typeof BIKE_KEYS)[number];
+/** バイクごとの性能の値（調整パネルで変えた値がその場で効く） */
+export const bikeStat = (id: BikeId, k: BikeKey): number => (T as Record<string, number>)[`${id}_${k}`] ?? 1;
 
 export type TuningKey = keyof typeof T;
 
 /** 調整パネルの項目 [キー, 表示名, 最小, 最大, 刻み] をグループごとに並べる */
+const BIKE_PANEL: [BikeKey, string, number, number, number][] = [
+  ['power', 'パワー（倍）', 0.5, 1.6, 0.01],
+  ['topSpeed', '最高速（倍）', 0.7, 1.3, 0.01],
+  ['lowEnd', '低回転のトルク（0〜1）', 0.2, 1, 0.01],
+  ['maxRpm', '最高回転', 7000, 14000, 100],
+  ['mass', '重さ（倍）', 0.7, 1.4, 0.01],
+  ['gripHard', 'グリップ：固い土（倍）', 0.6, 1.5, 0.01],
+  ['gripMud', 'グリップ：泥・水（倍）', 0.5, 1.6, 0.01],
+  ['gripRock', 'グリップ：岩・丸太（倍）', 0.5, 1.6, 0.01],
+  ['spin', '空転しやすさ（倍）', 0, 3, 0.05],
+  ['suspHz', 'サスの硬さ（倍）', 0.6, 1.5, 0.01],
+  ['suspDamp', 'サスの減衰（倍）', 0.5, 1.6, 0.01],
+  ['airSpin', '空中での回しやすさ（倍）', 0.5, 1.6, 0.01],
+  ['lift', '前輪の上げやすさ（倍）', 0.5, 1.6, 0.01],
+  ['landTol', '着地の許容範囲（倍）', 0.7, 1.8, 0.01],
+  ['landBoost', 'きれいな着地での加速（倍）', 0, 3, 0.05],
+];
+const BIKE_PANEL_NAME: Record<BikeId, string> = { mx: 'バイク：ジンライ RX450', enduro: 'バイク：ツチグモ EN300', trail: 'バイク：マメシバ TR250' };
+
 export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, number, number][] }[] = [
   {
     name: 'サスペンション',
@@ -343,3 +423,7 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
     ],
   },
 ];
+
+// バイクごとの性能のグループは最後に足す
+for (const id of BIKE_IDS)
+  TUNING_GROUPS.push({ name: BIKE_PANEL_NAME[id], items: BIKE_PANEL.map(([k, ...r]) => [`${id}_${k}` as TuningKey, ...r] as [TuningKey, string, number, number, number]) });

@@ -9,6 +9,7 @@
 //
 // 実行: npm run test:course
 // COURSE=forest でコース2（けものみちの森）を走らせる（コースによらない確認 4・6〜9 は尾根の試練のときだけ）
+// BIKE=mx / enduro でそのバイクで 1〜9 を走らせる（10 では3台を比べる）
 // 調整用: ONLY=<障害物id> で1つだけ走らせる。NAIVE=1 で押しっぱなし、TECH='{"speed":8}' でコツの値を上書き、TRACE=1 で経過を表示
 
 import { Game, STEP, CROSS_TIME } from '../src/game/game';
@@ -16,11 +17,15 @@ import { testCourse, courseId, type Obstacle } from '../src/data/courses/test';
 import { forestCourse } from '../src/data/courses/forest';
 import { pruneOldVersions, resetLocalRecords } from '../src/game/localData';
 import type { BikeInput } from '../src/physics/bike';
-import { T } from '../src/config/tuning';
+import { T, BIKE_IDS, type BikeId } from '../src/config/tuning';
 import { judgeAir, scoreAir } from '../src/game/tricks';
 import { Race } from '../src/game/race';
 
 const course = process.env.COURSE === 'forest' ? forestCourse : testCourse;
+// 1〜9 を走らせるバイク（BIKE=mx / enduro / trail）。10 では3台すべてを比べる
+const BIKE = (process.env.BIKE ?? 'trail') as BikeId;
+// 調整用：OVR='{"mx_power":1.2}' で調整値を上書きして走らせる
+Object.assign(T, JSON.parse(process.env.OVR ?? '{}'));
 const HZ = 1 / STEP;
 
 // ───────── 状態の読み取り ─────────
@@ -159,7 +164,7 @@ function skilled(g: Game, tech: Technique, marks: number[]): BikeInput {
       if (s.frontX < m + 0.3) {
         lean = s.pitch > 0.45 ? 0 : -1;
         throttle = s.pitch < 0.35;
-      } else lean = 1;
+      } else if (grounded) lean = 1; // 浮いてしまったら空中の操作（着地面に合わせる）にまかせる
     }
   }
   // 動物がコースを横切っているときは、通り過ぎるまで待つ（着くころにコースの上にいるならブレーキ）
@@ -183,6 +188,19 @@ function skilled(g: Game, tech: Technique, marks: number[]): BikeInput {
 
 const fullThrottle = (): BikeInput => ({ throttle: true, brake: false, lean: 0 });
 
+/** 初心者：正しい操作を知っているが、少し遅めで、空中では大きくずれたときしか車体の角度を直さない（細かく合わせられない） */
+function beginnerAuto(g: Game) {
+  const x = g.bike.chassis.getPosition().x;
+  let o: Obstacle | null = null;
+  for (const ob of course.obstacles) if (ob.at <= x + 12) o = ob;
+  const t = TECH[o ? o.id : 'start'];
+  const inp = skilled(g, { ...t, speed: t.speed * 0.85 }, o ? o.marks : []);
+  const air = g.bike.rearContacts === 0 && g.bike.frontContacts === 0;
+  if (!air) return inp;
+  const s = state(g);
+  return Math.abs(landingSlope(g, s) - s.a) > 0.35 ? inp : { ...inp, lean: 0 };
+}
+
 /** 今いる区間のコツで走る。人が先を見て準備するように、次の障害物の12m手前から切り替える */
 function skilledAuto(g: Game) {
   const x = g.bike.chassis.getPosition().x;
@@ -205,8 +223,8 @@ interface Result {
 const sectionName = (g: Game) => (g.checkpoint >= 0 ? course.obstacles[g.checkpoint].name : 'スタート直後');
 
 /** from から until まで走らせる。最初のクラッシュで止める */
-function run(_: Game, from: number, until: number, control: (g: Game) => BikeInput, maxTime = 40): Result {
-  const g = new Game(course); // 毎回まっさらな世界で走らせる（前の走りの影響を残さない）
+function run(_: Game, from: number, until: number, control: (g: Game) => BikeInput, maxTime = 40, bike: BikeId = BIKE): Result {
+  const g = new Game(course, bike); // 毎回まっさらな世界で走らせる（前の走りの影響を残さない）
   if (from !== course.start) {
     g.respawn(from);
     g.checkpoint = course.obstacles.findIndex((o) => o.at === from);
@@ -238,7 +256,7 @@ const fmt = (r: Result, ref?: Result) =>
 
 // ───────── テスト ─────────
 
-const game = new Game(course);
+const game = new Game(course, BIKE);
 
 if (process.env.ONLY) {
   const i = course.obstacles.findIndex((q) => q.id === process.env.ONLY);
@@ -249,12 +267,79 @@ if (process.env.ONLY) {
 }
 
 let failed = 0;
-console.log(`# コース「${course.name}」の難易度テスト\n`);
+
+// ───────── 10. バイクの比較（各バイクで正しい操作のタイムアタック） ─────────
+/** このコースで一番速くなるべきバイク（バランスの目標） */
+const FASTEST: Record<string, BikeId> = { [testCourse.id]: 'mx', [forestCourse.id]: 'enduro' };
+function raceWith(id: BikeId) {
+  const g = new Game(course, id);
+  const race = new Race(g, null);
+  let crashes = 0;
+  let stumbles = 0;
+  for (let i = 0; i < 300 * HZ && race.state !== 'finished'; i++) {
+    const inp = skilledAuto(g);
+    race.step(inp);
+    if (process.env.TRACEX && id === BIKE && i % 6 === 0) {
+      const [a0, a1] = process.env.TRACEX.split(',').map(Number);
+      const st = state(g);
+      if (st.x > a0 && st.x < a1 && i / HZ < 120) console.log(`${(i / HZ).toFixed(2)} x=${st.x.toFixed(1)} v=${st.v.toFixed(1)} 傾き=${(st.pitch * 57.3).toFixed(0)}° ${st.rearG ? '後' : '-'}${st.frontG ? '前' : '-'} g${g.bike.gear} ${JSON.stringify(inp)}`);
+    }
+    for (const e of g.events) {
+      if (e.type === 'crash') crashes++;
+      if (e.type === 'stumble' || e.type === 'animal') stumbles++;
+    }
+    g.events.length = 0;
+  }
+  if (process.env.SPLITS && !race.result) console.log(id, 'stopped at x=', g.bike.chassis.getPosition().x.toFixed(1), 'v=', g.bike.speed.toFixed(2), 'gear', g.bike.gear, 'rpm', g.bike.rpm.toFixed(0));
+  if (process.env.SPLITS) console.log(id, race.splits.map((t, i) => (t - (race.splits[i - 1] ?? 0)).toFixed(2)).join(' '));
+  return { res: race.result, crashes, stumbles };
+}
+function compareBikes() {
+  console.log(`\n## 10. バイクの比較（正しい操作のタイムアタック。速さの差は数％、得意なバイクが最速、マメシバは金が取れる）\n`);
+  console.log('| バイク | タイム | メダル | 最速との差 | クラッシュ | 乱れた着地 |\n|---|---|---|---|---|---|');
+  const rows = BIKE_IDS.map((id) => ({ id, ...raceWith(id) }));
+  const best = Math.min(...rows.map((r) => r.res?.time ?? Infinity));
+  for (const r of rows) {
+    const t = r.res?.time;
+    console.log(`| ${BIKE_NAME[r.id]} | ${t ? t.toFixed(2) + '秒' : 'ゴールできない'} | ${r.res?.medal ?? '—'} | ${t ? `+${(((t - best) / best) * 100).toFixed(1)}%` : '—'} | ${r.crashes} | ${r.stumbles} |`);
+  }
+  // クリアしやすさ：初心者の走り（少し遅め＝目標の85%の速さ、空中では20°以上ずれたときだけ直す）で通したときの、クラッシュと乱れた着地の数
+  const easy = BIKE_IDS.map((id) => {
+    const r = fullRun(beginnerAuto, 300, id);
+    if (process.env.SPLITS && r.crashes.length) console.log(id, 'beginner crash:', r.crashes[0].text);
+    return { id, n: r.crashes.length * 3 + r.stumbles, crashes: r.crashes.length, stumbles: r.stumbles, finished: r.finished, time: r.time };
+  });
+  console.log(
+    `\n初心者の走り（目標の85%の速さ・空中では大きくずれたときだけ直す）：${easy.map((e) => `${BIKE_NAME[e.id]} ${e.finished ? e.time.toFixed(1) + '秒' : 'ゴールできない'}・クラッシュ${e.crashes}回・乱れ${e.stumbles}回`).join('／')}`,
+  );
+  const want = FASTEST[course.id];
+  const fastest = rows.reduce((a, b) => ((b.res?.time ?? Infinity) < (a.res?.time ?? Infinity) ? b : a));
+  const checks: [string, boolean][] = [
+    ['3台ともゴールできる', rows.every((r) => r.res)],
+    [`最速は ${BIKE_NAME[want]}`, fastest.id === want],
+    ['マメシバは最速ではない', fastest.id !== 'trail'],
+    ['マメシバで金メダル', rows.find((r) => r.id === 'trail')!.res?.medal === 'gold'],
+    ['マメシバが一番クリアしやすい（初心者の走りでクラッシュ×3＋乱れた着地が一番少ない）', easy.every((e) => e.n >= easy.find((q) => q.id === 'trail')!.n)],
+    ['最速と最遅の差が8％以内（大きすぎない）', rows.every((r) => r.res && (r.res.time - best) / best <= 0.08)],
+  ];
+  for (const [name, ok] of checks) {
+    if (!ok) failed++;
+    console.log(`- ${name}：${ok ? 'OK' : '**NG**'}`);
+  }
+}
+const BIKE_NAME: Record<BikeId, string> = { mx: 'ジンライ RX450', enduro: 'ツチグモ EN300', trail: 'マメシバ TR250' };
+if (process.env.BIKES) {
+  // 調整用：バイクの比較だけ
+  compareBikes();
+  process.exit(failed ? 1 : 0);
+}
+
+console.log(`# コース「${course.name}」の難易度テスト${BIKE !== 'trail' ? `（バイク：${BIKE}）` : ''}\n`);
 
 const medals = course.medals;
 /** スタートからゴールまで通しで走らせる（クラッシュしたらチェックポイントから再開し続ける） */
-function fullRun(control: (g: Game) => BikeInput, limit = 300) {
-  const g = new Game(course);
+function fullRun(control: (g: Game) => BikeInput, limit = 300, bike: BikeId = BIKE) {
+  const g = new Game(course, bike);
   const crashes: { section: number; text: string }[] = [];
   let stumbles = 0;
   const stumbleAt: string[] = [];
@@ -326,7 +411,7 @@ course.obstacles.forEach((o, i) => {
     console.log(`- **ノークラッシュで金メダル（${medals.gold}秒）に届いていない（NG）**`);
     failed++;
   }
-  const g = new Game(course);
+  const g = new Game(course, BIKE);
   const race = new Race(g, null);
   for (let i = 0; i < 300 * HZ && race.state !== 'finished'; i++) {
     race.step(skilledAuto(g));
@@ -415,7 +500,7 @@ if (course.crossings?.length) {
       ['時速65kmで突っ込む', { ...TECH[o.id], speed: 18, gentle: false, forbid: ['wait'] }, true],
       ['時速65kmで走り、動物を見たら緩めて待つ', { ...TECH[o.id], speed: 18, gentle: false }, false],
     ] as [string, Technique, boolean][]) {
-      const g = new Game(course);
+      const g = new Game(course, BIKE);
       g.respawn(o.at);
       let hit = false;
       let crash = false;
@@ -445,7 +530,7 @@ if (course !== testCourse) done();
   /** 障害物の手前から走り、空中で回転させる。aim：1回転したら着地の斜面に合わせる、hold：空中ずっと押し続ける */
   /** ant：回転を止めはじめる先読み（秒）。大きいほど早めに逆へ押す */
   const flipRun = (id: string, speed: number, dir: 1 | -1, mode: 'aim' | 'hold', ant = 0.15, turns = 1) => {
-    const g = new Game(course);
+    const g = new Game(course, BIKE);
     const oi = course.obstacles.findIndex((q) => q.id === id);
     g.respawn(course.obstacles[oi].at);
     const end = course.obstacles[oi + 1]?.at ?? course.finish;
@@ -530,18 +615,18 @@ if (course !== testCourse) done();
   };
   // スタートのカウントダウン（何も押さない／全部押す）→ GO のあと何も押さずに3秒
   for (const [name, inp] of [['スタートのカウントダウン（何も押さない）', none], ['スタートのカウントダウン（アクセル・ブレーキ・体重移動を全部押す）', allKeys]] as const) {
-    const race = new Race(new Game(course));
+    const race = new Race(new Game(course, BIKE));
     const cd = drift(race.game, () => race.step(inp), 2.95);
     row(name, cd);
   }
   {
-    const race = new Race(new Game(course));
+    const race = new Race(new Game(course, BIKE));
     while (race.state === 'countdown') race.step(none);
     row('GO のあと何も押さずに3秒', drift(race.game, () => race.step(none), 3));
   }
   {
     // 少し走ってからリスタート → カウントダウン＋GO後3秒
-    const race = new Race(new Game(course));
+    const race = new Race(new Game(course, BIKE));
     while (race.state === 'countdown') race.step(none);
     for (let i = 0; i < 4 * HZ; i++) race.step({ throttle: true, brake: false, lean: 0 });
     race.restart();
@@ -550,12 +635,12 @@ if (course !== testCourse) done();
   // T キー（直前のチェックポイントに戻る）
   {
     const checks: [string, boolean][] = [];
-    const race = new Race(new Game(course));
+    const race = new Race(new Game(course, BIKE));
     const g = race.game;
     const none2: BikeInput = { throttle: false, brake: false, lean: 0 };
     while (race.state === 'countdown') race.step(none2);
     for (let i = 0; i < 1 * HZ; i++) race.step({ throttle: true, brake: false, lean: 0 });
-    checks.push(['カウントダウン中は戻れない（走り出す前）', !new Race(new Game(course)).rewind()]);
+    checks.push(['カウントダウン中は戻れない（走り出す前）', !new Race(new Game(course, BIKE)).rewind()]);
     checks.push(['チェックポイント前ならスタートに戻る', race.rewind() && Math.abs(g.bike.chassis.getPosition().x - course.start) < 0.5]);
     // 最初のチェックポイントを越えるまで走る
     for (let i = 0; i < 20 * HZ && g.checkpoint < 0; i++) race.step({ throttle: true, brake: false, lean: 1 });
@@ -575,7 +660,7 @@ if (course !== testCourse) done();
     }
   }
   // 各チェックポイントから再開（クラッシュ後と同じ）して何も押さずに3秒
-  const g = new Game(course);
+  const g = new Game(course, BIKE);
   course.obstacles.forEach((o, i) => {
     g.respawn(o.at);
     row(`チェックポイント ${i + 1}（${o.name}）から再開して3秒`, drift(g, () => g.step(none), 3));
@@ -623,7 +708,7 @@ if (course !== testCourse) done();
   // 消し忘れがあっても、Race は今のバージョンのキーしか読まない
   const st2 = mem();
   st2.setItem(`ridgerun.best.${old}`, JSON.stringify({ v: 1, time: 50, splits: [], ghost: '' }));
-  checks.push(['自己ベストは今のバージョンのものしか読まない', new Race(new Game(course), st2).best === null]);
+  checks.push(['自己ベストは今のバージョンのものしか読まない', new Race(new Game(course, BIKE), st2).best === null]);
   const st3 = fill();
   resetLocalRecords(st3);
   checks.push(['「この端末の記録をリセット」で記録・ゴースト・送信待ちが全部消える', st3.length === 2]);
@@ -640,7 +725,7 @@ if (course !== testCourse) done();
 {
   console.log('\n## 9. スタートダッシュ（アクセルを押し始めるタイミングと、GO から 25m 進むまでの時間）');
   const run = (pressAt: number | null) => {
-    const g = new Game(course);
+    const g = new Game(course, BIKE);
     const r = new Race(g, null);
     const x0 = g.bike.chassis.getPosition().x;
     let kind: unknown = '-', drift = 0, t = 0, t25 = 0;
@@ -677,7 +762,7 @@ if (course !== testCourse) done();
     console.log(`| ${name} | ${r.kind ?? '普通'} | ${(r.drift * 100).toFixed(1)}cm | ${r.t25.toFixed(2)}秒 | ${d >= 0 ? '+' : ''}${d.toFixed(2)}秒 | ${ok ? 'OK' : '**NG**'} |`);
   }
   // チェックポイントからの再開ではブーストしない（判定は GO の瞬間だけ）
-  const g = new Game(course);
+  const g = new Game(course, BIKE);
   const race = new Race(g, null);
   while (race.state === 'countdown') race.step({ throttle: false, brake: false, lean: 0 });
   for (let i = 0; i < 2 / STEP; i++) race.step({ throttle: true, brake: false, lean: 0 });
@@ -691,6 +776,7 @@ if (course !== testCourse) done();
 done();
 
 function done(): never {
+  compareBikes();
   console.log(failed ? `\n**NG：${failed}件**` : '\n**すべてOK**');
   process.exit(failed ? 1 : 0);
 }

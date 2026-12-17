@@ -1,4 +1,5 @@
-import { T } from './config/tuning';
+import { T, bikeStat, type BikeId } from './config/tuning';
+import { BIKES, bikeInfo, selectedBike, selectBike } from './data/bikes';
 import { Game, STEP } from './game/game';
 import { COURSES, selectedCourse, selectCourse } from './data/courses';
 import { Camera } from './render/camera';
@@ -45,7 +46,7 @@ resize();
 
 // 地形を変えてバージョンが上がったコースの古い記録は、自己ベストを読む前に片づける
 pruneOldVersions(COURSES.map((c) => c.id));
-const game = new Game(selectedCourse());
+const game = new Game(selectedCourse(), selectedBike());
 const race = new Race(game);
 const tricks = new TrickTexts();
 const ghostView = new GhostView();
@@ -64,8 +65,7 @@ let paused = false;
 // ── 画面（タイトル・リザルト・ランキング…） ──
 const screens = new Screens();
 const player = loadPlayer();
-const BIKE = 'trail';
-let screen: 'title' | 'result' | 'other' | null = null;
+let screen: 'title' | 'result' | 'bikes' | 'other' | null = null;
 let lastRecord: RunRecord | null = null;
 let lastLocalRank: number | null = null;
 const course = game.terrain.course;
@@ -83,17 +83,39 @@ function savedBest(id: string): number | null {
   }
 }
 
+/** タイトルとバイクセレクトでは、タイム・スコアなどの表示を出さない */
+const menuOpen = () => screen === 'title' || screen === 'bikes';
+
+// ── バイクセレクト（スタートを押したあと） ──
+let revBike: BikeId = game.bike.id;
+let revAt = -1e9;
+function showBikes() {
+  screen = 'bikes';
+  screens.bikes({
+    course: course.id,
+    current: game.bike.id,
+    onShow: (id) => {
+      revBike = id;
+      revAt = performance.now();
+    },
+    onPick: (id) => {
+      selectBike(id);
+      game.setBike(id);
+      screens.close();
+      screen = null;
+      restart();
+    },
+    onBack: showTitle,
+  });
+}
+
 function showTitle() {
   screen = 'title';
   screens.title({
     course: course.name,
     best: race.best?.time ?? null,
     player,
-    onStart: () => {
-      screens.close();
-      screen = null;
-      restart();
-    },
+    onStart: showBikes,
     onRanking: () => showRanking(showTitle),
     onName: () => {
       screen = 'other';
@@ -188,7 +210,7 @@ async function sendResult(setMsg: (m: string, ok?: boolean) => void, btn: HTMLBu
     course: course.id,
     timeMs: Math.round(r.time * 1000),
     score: scoreHud.total,
-    bike: BIKE,
+    bike: game.bike.id,
     ghost: race.lastGhost ? ghostToBase64(race.lastGhost) : null,
   });
   if (res.status === 'sent')
@@ -415,7 +437,7 @@ function handleRaceEvents() {
       case 'finish': {
         resultDelay = 1.6;
         const r = race.result!;
-        lastRecord = { time: r.time, date: new Date().toISOString(), course: course.id, bike: BIKE, score: scoreHud.total, crashes: race.crashes };
+        lastRecord = { time: r.time, date: new Date().toISOString(), course: course.id, bike: game.bike.id, score: scoreHud.total, crashes: race.crashes };
         lastLocalRank = addRecord(lastRecord);
         break;
       }
@@ -569,7 +591,14 @@ function frame(now: number) {
   // ── 音 ──
   const engine = audio.engine;
   if (engine) {
-    engine.update(bike.rpm, bike.throttle, bike.shiftCut > 0 || bike.limiterCut, !bike.grounded, running);
+    if (screen === 'bikes') {
+      // バイクセレクト：選んでいるバイクの音で空ぶかし（押した直後に吹け上がって、ゆっくり戻る）
+      const b = BIKES[revBike];
+      const k = Math.max(0, 1 - (performance.now() - revAt) / 900);
+      const rev = k > 0.75 ? (1 - k) / 0.25 : k / 0.75;
+      engine.update(T.idleRpm + (bikeStat(revBike, 'maxRpm') * 0.85 - T.idleRpm) * rev, k > 0.6 ? 1 : 0, false, false, true, bikeStat(revBike, 'maxRpm'), b.voice);
+    } else
+      engine.update(bike.rpm, bike.throttle, bike.shiftCut > 0 || bike.limiterCut, !bike.grounded, running, bike.maxRpm, BIKES[bike.id].voice);
     audio.update(game.rearSurface, running ? bike.speed : 0, bike.rearContacts > 0, game.rearInWater, game.slip);
   }
 
@@ -626,9 +655,9 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
   drawProps(ctx, game.terrain, minX, maxX, 'log');
   decor.drawTrackside(ctx, minX, maxX, t, pose.cx, signsSeen);
   game.particles.draw(ctx, 0, minX, maxX);
-  if (race.best && race.state !== 'countdown') ghostView.draw(ctx, race.best.ghost, race.time, paused ? 0 : dt, ppm);
+  if (race.best && race.state !== 'countdown') ghostView.draw(ctx, race.best.ghost, race.time, paused ? 0 : dt, ppm, race.best.bike);
   else ghostView.visible = false;
-  drawBike(ctx, pose, joints, game.dirt);
+  drawBike(ctx, pose, joints, game.dirt, bikeInfo(game.bike.id).look);
   drawWater(ctx, game.terrain, minX, maxX, t, true);
   game.particles.draw(ctx, 1, minX, maxX);
   decor.drawFront(ctx, minX, maxX, t);
@@ -648,9 +677,9 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
     ctx.fillText('BEST', gx, gy);
   }
   popSigns(toScreen, pose.cx, ppm);
-  const hudBottom = screen !== 'title' ? drawHud(dt) : 0;
+  const hudBottom = !menuOpen() ? drawHud(dt) : 0;
   lastHudBottom = hudBottom;
-  if (screen !== 'title') {
+  if (!menuOpen()) {
     // ライダーとバイク（少し余裕をもたせる）
     const [ax0, ay0] = toScreen(pose.cx - 2.2, pose.cy + 3.2);
     const [ax1, ay1] = toScreen(pose.cx + 2.2, pose.cy - 0.8);
@@ -660,7 +689,7 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
   // バイクの少し上・少し後ろに出して、進む方向の視界をふさがない
   const [tx, ty] = toScreen(pose.cx - 0.8, pose.cy + 2.9);
   bikeScreen = toScreen(pose.cx, pose.cy + 1.2);
-  if (screen !== 'title') scoreHud.draw(ctx, paused ? 0 : dt, W, H, dpr, safe);
+  if (!menuOpen()) scoreHud.draw(ctx, paused ? 0 : dt, W, H, dpr, safe);
   tricks.draw(ctx, paused ? 0 : dt, tx, ty, W, H);
 }
 

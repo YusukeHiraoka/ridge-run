@@ -1,5 +1,5 @@
 import { Vec2, World, type Contact, type Body } from 'planck';
-import { T } from '../config/tuning';
+import { T, type BikeId } from '../config/tuning';
 import { Bike, GEO, type BikeInput } from '../physics/bike';
 import { Terrain } from '../physics/terrain';
 import { Particles, P, C } from '../render/particles';
@@ -99,21 +99,13 @@ export class Game {
   private air: AirRecord | null = null;
   private lastAngle = 0;
 
-  constructor(course: CourseData) {
+  constructor(course: CourseData, bikeId: BikeId = 'trail') {
     this.crossing = (course.crossings ?? []).map(() => ({ t: null, hit: false }));
     this.world = new World({ gravity: new Vec2(0, -T.gravity) });
     this.terrain = new Terrain(this.world, course);
-    this.bike = new Bike(this.world, 0, 2);
+    this.bike = new Bike(this.world, 0, 2, bikeId);
     this.bike.reset(course.start, this.terrain.heightAt(course.start), 0);
-    const ws = (body: Body): WheelState => ({
-      body,
-      air: 0,
-      landedAt: -1,
-      wasGrounded: true,
-      wasInWater: false,
-      prevVel: new Vec2(),
-    });
-    this.wheels = [ws(this.bike.rear), ws(this.bike.front)];
+    this.wheels = this.wheelStates();
 
     const tag = (c: Contact) => {
       const a = c.getFixtureA().getUserData() as string;
@@ -126,15 +118,34 @@ export class Game {
     this.world.on('pre-solve', (c) => {
       const t = tag(c);
       if (t !== 'rear' && t !== 'front') return;
-      const w = t === 'rear' ? this.bike.rear : this.bike.front;
+      const bike = this.bike;
+      const w = t === 'rear' ? bike.rear : bike.front;
       const surface = this.terrain.surfaceAt(w.getPosition().x);
-      let f = this.terrain.friction(surface) * T.tireGrip;
-      // 後輪が空転しているとグリップが落ちる（開けすぎると泥の登りで進まない）
-      if (t === 'rear') f *= 1 - Math.min(1, Math.max(0, (this.slip - 1.5) / 4)) * (surface === 'mud' ? T.spinGripLossMud : T.spinGripLoss);
+      // 岩・丸太（地面以外の丸い当たり判定）か、地面の路面か。グリップはバイクごとに違う
+      const ground = c.getFixtureA().getUserData() === 'terrain' ? c.getFixtureA() : c.getFixtureB();
+      const prop = ground.getShape().getType() === 'circle';
+      const grip = prop ? bike.st('gripRock') : surface === 'hard' ? bike.st('gripHard') : bike.st('gripMud');
+      let f = this.terrain.friction(surface) * T.tireGrip * grip;
+      // 後輪が空転しているとグリップが落ちる（開けすぎると泥の登りで進まない）。空転しやすさもバイクごと
+      if (t === 'rear') f *= 1 - Math.min(1, Math.min(1, Math.max(0, (this.slip - 1.5) / 4)) * (surface === 'mud' ? T.spinGripLossMud : T.spinGripLoss) * bike.st('spin'));
       // 早すぎたスタート：後輪がほとんど地面をつかまず、空転してもたつく
       if (t === 'rear' && this.startSpin > 0) f *= 0.04;
       c.setFriction(f);
     });
+  }
+
+  private wheelStates(): WheelState[] {
+    const ws = (body: Body): WheelState => ({ body, air: 0, landedAt: -1, wasGrounded: true, wasInWater: false, prevVel: new Vec2() });
+    return [ws(this.bike.rear), ws(this.bike.front)];
+  }
+
+  /** バイクを乗り換える（バイクセレクトのあと）。スタート地点に置き直す */
+  setBike(id: BikeId) {
+    if (id === this.bike.id) return;
+    for (const b of [this.bike.chassis, this.bike.rear, this.bike.front]) this.world.destroyBody(b);
+    this.bike = new Bike(this.world, 0, 2, id);
+    this.wheels = this.wheelStates();
+    this.respawn(this.terrain.course.start);
   }
 
   private onContact(t: string | null, d: number) {
@@ -233,7 +244,7 @@ export class Game {
     const boosting = this.startBoost > 0 && input.throttle && active && !this.hold;
     let boostF = 0;
     if (boosting) {
-      bike.rpm = Math.max(bike.rpm, T.maxRpm * 0.9); // エンジンを吹け上がらせる
+      bike.rpm = Math.max(bike.rpm, bike.maxRpm * 0.9); // エンジンを吹け上がらせる
       const mass = bike.chassis.getMass() + bike.rear.getMass() + bike.front.getMass();
       boostF = mass * T.startBoostAccel * this.startBoostMul * Math.min(1, this.startBoost / 0.4);
     }
@@ -391,17 +402,18 @@ export class Game {
         const pitch = angleDiff(bike.chassis.getAngle(), slope) * (180 / Math.PI);
         const diff = Math.abs(pitch);
         const otherUp = i === 0 ? bike.frontContacts === 0 : bike.rearContacts === 0;
-        // 転ぶのは角度が大きくずれたときだけ。それ以外の悪い着地はタイムロス
-        if (strength >= 1 && diff > T.crashLandAngle) this.crash('着地の角度が大きくずれて転んだ');
-        else if (impact >= T.slamImpact) this.stumble('飛びすぎて叩きつけた');
-        else if (strength >= 1 && i === 1 && otherUp && pitch < -T.noseLandAngle) this.stumble('前輪から着地した');
-        else if (strength >= 1 && i === 0 && otherUp && pitch > T.tailLandAngle) this.stumble('後輪だけで着地した');
-        else if (strength >= 1 && diff > T.badLandAngle) this.stumble('着地の角度がずれた');
+        // 転ぶのは角度が大きくずれたときだけ。それ以外の悪い着地はタイムロス。許容範囲はバイクごと（tol 倍）
+        const tol = bike.st('landTol');
+        if (strength >= 1 && diff > T.crashLandAngle * tol) this.crash('着地の角度が大きくずれて転んだ');
+        else if (impact >= T.slamImpact * tol) this.stumble('飛びすぎて叩きつけた');
+        else if (strength >= 1 && i === 1 && otherUp && pitch < -T.noseLandAngle * tol) this.stumble('前輪から着地した');
+        else if (strength >= 1 && i === 0 && otherUp && pitch > T.tailLandAngle * tol) this.stumble('後輪だけで着地した');
+        else if (strength >= 1 && diff > T.badLandAngle * tol) this.stumble('着地の角度がずれた');
         // もう片方の車輪もほぼ同時に着地していたら「きれいな着地」
         const other = this.wheels[1 - i];
         if (this.time - other.landedAt < T.cleanLandWindow && other.landedAt > 0 && diff < T.cleanLandAngle && impact > 2) {
           const a = bike.chassis.getAngle();
-          const m = bike.chassis.getMass() * T.cleanLandBoost;
+          const m = bike.chassis.getMass() * T.cleanLandBoost * bike.st('landBoost'); // 着地に強いバイクほど、きれいな着地で伸びる
           bike.chassis.applyLinearImpulse(new Vec2(Math.cos(a) * m, Math.sin(a) * m), bike.chassis.getWorldCenter());
           this.events.push({ type: 'clean' });
           if (this.air) this.air.clean = true;
