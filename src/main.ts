@@ -30,6 +30,9 @@ import { MonkeyTarzan } from './render/monkey';
 import { drawForestBackground } from './render/forest';
 import { TrickTexts, bakeWord, rankLevel, type TrickRank } from './render/trickText';
 import { GhostView } from './render/ghost';
+import { makeShareImage, shareImage } from './render/shareImage';
+import { PLAYER_COLORS } from './net/player';
+import { fmtTime } from './game/race';
 import { Autopilot, DEMO_FLIPS } from './game/autopilot';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -332,7 +335,9 @@ function showResult(msg?: string) {
       screen = null;
       restart();
     },
-    onSubmit: (setMsg, btn) => sendResult(setMsg, btn),
+    onSubmit: (setMsg, btn) => void sendResult(setMsg, btn),
+    onChallenge: (setMsg, btn) => void sendChallenge(setMsg, btn),
+    onShareImage: () => showShareImage(),
     onRecords: () => {
       screen = 'other';
       screens.records(course.id, course.name, lastRecord, showResult);
@@ -354,7 +359,7 @@ function askName(note: string) {
 }
 
 /** ランキングに送信。名前が未登録・仮の名前なら先にサーバーに登録する */
-async function sendResult(setMsg: (m: string, ok?: boolean) => void, btn: HTMLButtonElement, retried = false) {
+async function sendResult(setMsg: (m: string, ok?: boolean) => void, btn: HTMLButtonElement, retried = false): Promise<boolean> {
   const r = race.result!;
   const s: Submission = {
     course: course.id,
@@ -364,16 +369,22 @@ async function sendResult(setMsg: (m: string, ok?: boolean) => void, btn: HTMLBu
     ghost: race.lastGhost ? ghostToBase64(race.lastGhost) : null,
   };
   addPending(s); // 送れるまで端末に残す（途中で画面を閉じても、次に通信できたときに送る）
-  if (!player.name) return askName('ランキングに出す名前と色を決めてください');
+  if (!player.name) {
+    askName('ランキングに出す名前と色を決めてください');
+    return false;
+  }
   btn.disabled = true;
   setMsg('送信中…');
   if (player.provisional) {
     const err = await registerName(player, player.name, player.color).catch(() => '登録できませんでした');
-    if (err === ERROR_TEXT.name_taken) return askName(err);
+    if (err === ERROR_TEXT.name_taken) {
+      askName(err);
+      return false;
+    }
     if (err || player.provisional) {
       setMsg(err ?? '通信できないので保留しました。次に通信できたときに送ります', !err);
       btn.disabled = !err; // 保留したら押せないまま（次に通信できたときに送る）
-      return;
+      return false;
     }
   }
   const res = await submit(player, s);
@@ -383,13 +394,115 @@ async function sendResult(setMsg: (m: string, ok?: boolean) => void, btn: HTMLBu
     savePlayer(player);
     return sendResult(setMsg, btn, true);
   }
-  if (res.status === 'sent')
+  if (res.status === 'sent') {
+    sentRun = race.result;
     setMsg(`送信しました！${res.rank ? ` このコースで ${res.rank}位` : ''}${res.improved ? '' : '（ランキングのベストは前のタイムのまま）'}`);
-  else if (res.status === 'pending') setMsg('通信できないので保留しました。次に通信できたときに送ります');
+    return true;
+  }
+  if (res.status === 'pending') setMsg('通信できないので保留しました。次に通信できたときに送ります');
   else {
     setMsg(res.status === 'error' ? res.message : '送信できませんでした', false);
     btn.disabled = false;
   }
+  return false;
+}
+/** ランキングに送った走り（挑戦状を送る前に、送ってあるか確かめる） */
+let sentRun: typeof race.result = null;
+
+// ── 挑戦状：コースとプレイヤーIDだけのURL（合言葉・個人の情報は入れない）。開くと相手のゴーストと勝負 ──
+async function sendChallenge(setMsg: (m: string, ok?: boolean) => void, btn: HTMLButtonElement) {
+  const r = race.result!;
+  // 相手はサーバーのゴーストを読むので、まだならランキングに送ってから
+  if (sentRun !== r && !(await sendResult(setMsg, btn))) return;
+  const url = `${location.origin}${import.meta.env.BASE_URL}?vs=${encodeURIComponent(player.id)}&c=${encodeURIComponent(course.id)}`;
+  const text = `${course.name}で${fmtTime(r.time)}を出した！抜けるか？`;
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'RIDGE RUN', text, url });
+      setMsg('挑戦状を送りました！');
+      return;
+    }
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') return setMsg('');
+    // 共有できなければコピーにする
+  }
+  try {
+    await navigator.clipboard.writeText(`${text} ${url}`);
+    setMsg('挑戦状のURLをコピーしました。LINEなどに貼り付けて送ってね');
+  } catch {
+    // コピーもできない端末（アプリ内ブラウザなど）では、URLを見せて手でコピーしてもらう
+    window.prompt('このURLをコピーして送ってね', `${text} ${url}`);
+  }
+}
+/** 挑戦状のURLで開いたとき：そのコースで相手のゴーストと勝負（タイトルは飛ばして、バイクセレクトから） */
+function openChallenge(): boolean {
+  const q = new URLSearchParams(location.search);
+  const vs = q.get('vs');
+  const c = q.get('c');
+  if (!vs || !c) return false;
+  const i = COURSES.findIndex((x) => x.id === c);
+  if (i < 0) {
+    history.replaceState(null, '', location.pathname);
+    startDemo();
+    screen = 'other';
+    screens.notice({ title: 'この挑戦状は使えません', text: 'コースが新しくなったため、前のコースの挑戦状は使えません', onBack: showTitle });
+    return true;
+  }
+  if (COURSES[i].id !== course.id) {
+    selectCourse(COURSES[i]);
+    location.reload(); // URLはそのまま、読み込み直してから勝負する
+    return true;
+  }
+  history.replaceState(null, '', location.pathname); // 再読み込みでもう一度始まらないように
+  startDemo();
+  void battle([vs], showTitle);
+  return true;
+}
+
+// ── シェア画像 ──
+/** ゴールの瞬間のバイクの姿勢（画像に描く） */
+let finishPose: BikePose | null = null;
+function showShareImage(msg = '') {
+  screen = 'other';
+  screens.shareChoice({
+    msg,
+    onBack: () => showResult(),
+    onPick: async (kind) => {
+      try {
+        const res = await shareImage(shareCanvas(kind), `ridgerun-${kind}.png`, `${course.name}で${fmtTime(race.result!.time)}！ #RIDGERUN`);
+        showShareImage(res === 'shared' ? 'シェアしました！' : res === 'downloaded' ? '画像を保存しました' : '');
+      } catch {
+        showShareImage('画像を作れませんでした');
+      }
+    },
+  });
+}
+/** シェア画像を作る（縦 1080×1920・横 1200×630） */
+function shareCanvas(kind: 'tall' | 'wide') {
+  const r = race.result!;
+  const [w, h] = kind === 'tall' ? [1080, 1920] : [1200, 630];
+  return makeShareImage(
+    {
+      terrain: game.terrain,
+      decor,
+      forest,
+      pose: finishPose ?? poseOf(curr),
+      look: bikeInfo(game.bike.id).look,
+      course: course.name,
+      time: r.time,
+      medal: r.medal,
+      score: scoreHud.total,
+      bike: BIKES[game.bike.id].name,
+      player: player.name ? { name: player.name, color: PLAYER_COLORS[player.color] } : null,
+    },
+    w,
+    h,
+  );
+}
+/** 姿勢の配列（chassis・後輪・前輪の x, y, 角度）から描く姿勢を作る */
+function poseOf(a: Float64Array): BikePose {
+  const b = game.bike;
+  return { cx: a[0], cy: a[1], ca: a[2], rx: a[3], ry: a[4], ra: a[5], fx: a[6], fy: a[7], fa: a[8], rearSpin: 0, frontSpin: 0, lean: b.lean, squat: b.squat };
 }
 
 /** 仮の名前の確認と、保留していた記録の送信。名前がかぶっていたら、メニューを開いているときに変えてもらう */
@@ -637,6 +750,7 @@ if (debug)
       player,
       showResult,
       battle,
+      shareCanvas,
       get rivals() {
         return rivals;
       },
@@ -674,6 +788,7 @@ function handleRaceEvents() {
         const r = race.result!;
         lastRecord = { time: r.time, date: new Date().toISOString(), course: course.id, bike: game.bike.id, score: scoreHud.total, crashes: race.crashes };
         lastLocalRank = addRecord(lastRecord);
+        finishPose = poseOf(curr);
         if (rivals.length) {
           // 勝負の結果：全員に勝ったら WIN!
           const win = rivals.every(({ r: rv }) => r.time < rv.time);
@@ -1052,7 +1167,9 @@ screens.onSound = () => audio.ui();
 // コースを切り替えて読み込み直したあとは、続きの画面から始める
 const after = sessionStorage.getItem(AFTER);
 sessionStorage.removeItem(AFTER);
-if (after === 'start') startRace();
+if (openChallenge()) {
+  // 挑戦状のURLで開いた
+} else if (after === 'start') startRace();
 else if (after === 'bikes') {
   startDemo();
   showBikes();

@@ -643,6 +643,8 @@ export class Screens {
     medals: { gold: number; silver: number; bronze: number };
     onRetry: () => void;
     onSubmit: (setMsg: (m: string, ok?: boolean) => void, btn: HTMLButtonElement) => void;
+    onChallenge: (setMsg: (m: string, ok?: boolean) => void, btn: HTMLButtonElement) => void;
+    onShareImage: () => void;
     msg?: string; // 最初に出しておく一言
     vs?: { name: string; color: string; time: number }[]; // 勝負した相手
     onRecords: () => void;
@@ -675,6 +677,8 @@ export class Screens {
       <div class="rr-btns">
         <button class="rr-btn main" data-a="retry">もう一度</button>
         <button class="rr-btn" data-a="send" ${online ? '' : 'disabled'}>ランキングに送信</button>
+        <button class="rr-btn" data-a="challenge" ${online ? '' : 'disabled'}>挑戦状を送る</button>
+        <button class="rr-btn" data-a="image">画像を保存・シェア</button>
         <button class="rr-btn" data-a="rec">記録を見る</button>
         <button class="rr-btn" data-a="title">タイトルへ</button>
       </div>
@@ -691,6 +695,8 @@ export class Screens {
     else if (o.msg) setMsg(o.msg, false);
     this.on(el, '[data-a=retry]', o.onRetry);
     this.on(el, '[data-a=send]', () => o.onSubmit(setMsg, el.querySelector('[data-a=send]')!));
+    this.on(el, '[data-a=challenge]', () => o.onChallenge(setMsg, el.querySelector('[data-a=challenge]')!));
+    this.on(el, '[data-a=image]', o.onShareImage);
     this.on(el, '[data-a=rec]', o.onRecords);
     this.on(el, '[data-a=title]', o.onTitle);
     el.querySelector<HTMLElement>('[data-a=retry]')?.focus();
@@ -802,6 +808,23 @@ export class Screens {
         if (this.root !== el) return;
         body.innerHTML = `<div class="rr-sub">${e instanceof NetworkError ? '通信できませんでした。電波のよいところでもう一度開いてください' : 'ランキングを読み込めませんでした'}</div>`;
       });
+  }
+
+  /** シェア画像の形を選ぶ */
+  shareChoice(o: { onPick: (kind: 'tall' | 'wide') => void; onBack: () => void; msg?: string }) {
+    const el = this.show(`
+      <h2>画像を保存・シェア</h2>
+      <div class="rr-sub">コース・タイム・メダル・スコア・バイク・名前が入った画像を作ります</div>
+      <div class="rr-menu">
+        <button class="rr-btn main" data-a="tall">縦長（ストーリーズ用 1080×1920）</button>
+        <button class="rr-btn" data-a="wide">横長（1200×630）</button>
+        <button class="rr-btn" data-a="back">もどる</button>
+      </div>
+      <div class="rr-msg">${esc(o.msg ?? '')}</div>`);
+    this.on(el, '[data-a=tall]', () => o.onPick('tall'));
+    this.on(el, '[data-a=wide]', () => o.onPick('wide'));
+    this.on(el, '[data-a=back]', o.onBack);
+    this.menuKeys(el, o.onBack);
   }
 
   /** お知らせ（読み込み中・失敗）。onRetry があれば「もう一度」 */
