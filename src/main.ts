@@ -143,6 +143,12 @@ function handleEvents() {
         cam.addTrauma(e.s * 0.25);
         audio.splash(e.s);
         break;
+      case 'stumble':
+        // 転ばないが、グラッと揺れてよろける（文字演出は出さない）
+        cam.addTrauma(0.45);
+        rider.stagger();
+        audio.bottom(3);
+        break;
       case 'crash':
         cam.addTrauma(0.8);
         audio.crash();

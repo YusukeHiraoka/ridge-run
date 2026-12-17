@@ -5,7 +5,10 @@
 export type Surface = 'hard' | 'mud' | 'water';
 
 export interface CourseData {
+  id: string; // 自己ベストの保存に使う
   name: string;
+  /** メダルのタイム（秒）。これ以内なら獲得 */
+  medals: { gold: number; silver: number; bronze: number };
   points: [number, number][]; // 地形の点列（x は単調増加, m）
   surfaces: { from: number; to: number; type: Surface }[]; // 指定がない区間はハードパック
   water: { from: number; to: number; level: number }[]; // 水面の高さ
@@ -34,6 +37,11 @@ export interface Gate {
   title: string; // 架空の大会名・スポンサー名
   sub: string;
 }
+
+// キッカーの先の溝（深さ・底の長さ・出口の坂の長さ, m）
+const KICK_DITCH = 1.4;
+const KICK_FLOOR = 1.5;
+const KICK_EXIT = 4;
 
 function build(): CourseData {
   const pts: [number, number][] = [];
@@ -101,7 +109,7 @@ function build(): CourseData {
   // ③ ウープス：細かいコブの連続
   const whoops = obstacle({ id: 'whoops', name: 'ウープス', sign: 'コブはアクセルを緩めて', tip: 'アクセルを開け閉めして時速15〜35kmに抑える。全開だと跳ねて前から落ちる' }, 16);
   whoops.marks.push(x);
-  bumps(9, 2.8, 0.55);
+  bumps(9, 3.4, 0.45);
   whoops.marks.push(x);
   flat(12);
   // 水たまり（障害物ではなく、ひと息つく水しぶきの区間）
@@ -113,7 +121,17 @@ function build(): CourseData {
   surfaces.push({ from: w1 + 1, to: x - 1, type: 'water' });
   flat(10);
 
-  // ④ 着地が下り坂のジャンプ
+  // ④ 泥の登り坂：開けすぎると空転して登れない
+  const mud = obstacle({ id: 'mudclimb', name: '泥の登り坂', sign: '泥の登りは開けすぎない', tip: '泥の手前で時速35〜40kmまで勢いをつけ、坂ではアクセルを開け閉め（ポンポン）して空転させない' }, 14);
+  mud.marks.push(x);
+  const mudFrom = x - 4;
+  ease(30, 10);
+  flat(6);
+  surfaces.push({ from: mudFrom, to: x, type: 'mud' });
+  ease(15, -10);
+  flat(10);
+
+  // ⑤ 着地が下り坂のジャンプ
   const downJump = obstacle({ id: 'downjump', name: '下り着地のジャンプ', sign: '空中で坂に合わせる', tip: '時速40kmくらいで踏み切り、空中で前傾（↑）して車体を下り坂に合わせる。速すぎると坂の下の平地に叩きつけられる' }, 22);
   gates.push({ x: x - 2, kind: 'jump', title: 'KORU ENERGY', sub: 'DOWNHILL AIR' });
   ramp(5, 1.8);
@@ -121,7 +139,7 @@ function build(): CourseData {
   ease(20, -9);
   flat(14);
 
-  // ⑤ 丸太と岩
+  // ⑥ 丸太と岩
   const logs = obstacle({ id: 'logs', name: '丸太と岩', sign: '後傾＋アクセルで前輪を上げる', tip: '時速15kmくらいでゆっくり近づき、丸太の1mほど手前で後傾＋アクセルで前輪を上げる。前輪が乗ったら前傾' }, 10);
   logs.marks.push(x);
   log(0.5, 0.5);
@@ -132,16 +150,6 @@ function build(): CourseData {
   logs.marks.push(x);
   log(0.5, 0.5);
   flat(12);
-
-  // ⑥ 泥の登り坂：開けすぎると空転して登れない
-  const mud = obstacle({ id: 'mudclimb', name: '泥の登り坂', sign: '泥の登りは開けすぎない', tip: '泥の手前で時速35〜40kmまで勢いをつけ、坂ではアクセルを開け閉め（ポンポン）して空転させない' }, 14);
-  mud.marks.push(x);
-  const mudFrom = x - 4;
-  ease(20, 7);
-  flat(6);
-  surfaces.push({ from: mudFrom, to: x, type: 'mud' });
-  ease(14, -7);
-  flat(10);
 
   // ⑦ ステップアップ：高い段差を登る
   const step = obstacle({ id: 'stepup', name: 'ステップアップ', sign: '段差は手前で後傾→前傾', tip: '時速15〜20kmで近づき、段差の1.5mほど手前で後傾＋アクセルで前輪を上げる。前輪が乗ったらすぐ前傾' }, 12);
@@ -156,11 +164,14 @@ function build(): CourseData {
   flat(10);
 
   // ⑧ キッカー：急角度の小さな踏み切り。前に回りやすい
-  const kick = obstacle({ id: 'kicker', name: 'キッカー', sign: 'キッカーは後傾で抑える', tip: '時速40kmくらいで、踏み切りの手前から後傾（↓）。空中で前に回りすぎたらさらに後傾' }, 20);
+  const kick = obstacle({ id: 'kicker', name: 'キッカー', sign: 'キッカーは後傾で抑える', tip: '時速40kmくらいで、踏み切りの手前から後傾（↓）。空中で前に回りすぎたらさらに後傾。時速30kmより遅いと先の溝に落ちる' }, 20);
   gates.push({ x: x - 2, kind: 'jump', title: 'MOGURA TIRES', sub: 'KICKER' });
   kicker(2.6, 1.15);
   kick.marks.push(x);
-  wall(-1.15, 0.3);
+  // 踏み切りの先は溝。飛距離が足りないと落ちて、自力で登り直す
+  wall(-1.15 - KICK_DITCH, 0.3);
+  flat(KICK_FLOOR);
+  ease(KICK_EXIT, KICK_DITCH);
   flat(22);
 
   // ⑨ ダブル → トリプル：下り坂で勢いがつくので、ブレーキで速さを合わせる
@@ -189,7 +200,10 @@ function build(): CourseData {
   for (const w of water) w.level = pointY(pts, w.from) - 0.15;
 
   return {
+    id: 'ridge-trial',
     name: '尾根の試練',
+    // 正しい操作（ノークラッシュ）が約75秒。金は少しのミスなら届くくらい
+    medals: { gold: 82, silver: 95, bronze: 115 },
     points: pts,
     surfaces,
     water,

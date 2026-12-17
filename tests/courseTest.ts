@@ -1,8 +1,8 @@
 // コースの難易度テスト（物理だけのシミュレーション。画面・音は使わない）
-//  1. アクセル押しっぱなしだけではゴールできない（どこでクラッシュしたかを記録）
+//  1. アクセル押しっぱなしだけでは、ゴールできないか、できても銅メダルのタイムに届かない（クラッシュ回数も記録）
 //  2. 障害物ごとに「正しい操作」の入力パターンでクリアできる（クリア不可能な障害物がない）
-//     さらに、その障害物のコツ（前傾・後傾・アクセルの加減・ブレーキ）を使わないと失敗することも確かめる
-//  3. 正しい操作でスタートからゴールまでノークラッシュで走りきれる
+//     さらに、その障害物のコツ（前傾・後傾・アクセルの加減・ブレーキ）を抜くと、転ぶか遅くなることを確かめる
+//  3. 正しい操作でスタートからゴールまでノークラッシュで、金メダルのタイムで走りきれる
 // 操作はプレイヤーと同じデジタル入力（アクセル・ブレーキ・前傾/後傾 を押す/離す）だけを使う。
 //
 // 実行: npm run test:course
@@ -67,7 +67,7 @@ const TECH: Record<string, Technique> = {
   start: { speed: 12 },
   climb: { speed: 11, maxPitch: 0.12 },
   drop: { speed: 8, edgeBack: 1.5, airBias: 0.08 },
-  whoops: { speed: 7.5, maxPitch: 0.15, minPitch: 0.15 },
+  whoops: { speed: 12, maxPitch: 0.15, minPitch: 0.15 },
   downjump: { speed: 12 },
   logs: { speed: 4, wheelie: { pre: 1.3 } },
   mudclimb: { speed: 11, gentle: true, maxPitch: 0.15 },
@@ -148,6 +148,7 @@ interface Result {
   time: number;
   reason?: string;
   section?: string;
+  stumbles: number; // 乱れた着地（転ばないタイムロス）の回数
 }
 
 const sectionName = (g: Game) => (g.checkpoint >= 0 ? course.obstacles[g.checkpoint].name : 'スタート直後');
@@ -159,6 +160,7 @@ function run(_: Game, from: number, until: number, control: (g: Game) => BikeInp
     g.respawn(from);
     g.checkpoint = course.obstacles.findIndex((o) => o.at === from);
   }
+  let stumbles = 0;
   for (let i = 0; i < maxTime * HZ; i++) {
     const inp = control(g);
     g.step(inp);
@@ -166,16 +168,21 @@ function run(_: Game, from: number, until: number, control: (g: Game) => BikeInp
       const s = state(g);
       console.log(`${(i / HZ).toFixed(2)} x=${s.x.toFixed(1)} v=${s.v.toFixed(1)} 傾き=${(s.pitch * 57.3).toFixed(0)}° ${s.rearG ? '後' : '-'}${s.frontG ? '前' : '-'} ${JSON.stringify(inp)}`);
     }
-    for (const e of g.events)
-      if (e.type === 'crash') return { ok: false, x: g.bike.chassis.getPosition().x, time: i / HZ, reason: e.reason, section: sectionName(g) };
+    for (const e of g.events) {
+      if (e.type === 'stumble') stumbles++;
+      if (e.type === 'crash') return { ok: false, x: g.bike.chassis.getPosition().x, time: i / HZ, reason: e.reason, section: sectionName(g), stumbles };
+    }
     g.events.length = 0;
-    if (g.bike.chassis.getPosition().x >= until) return { ok: true, x: until, time: i / HZ };
+    if (g.bike.chassis.getPosition().x >= until) return { ok: true, x: until, time: i / HZ, stumbles };
   }
-  return { ok: false, x: g.bike.chassis.getPosition().x, time: maxTime, reason: '進めない（時間切れ）', section: sectionName(g) };
+  return { ok: false, x: g.bike.chassis.getPosition().x, time: maxTime, reason: `${maxTime}秒で抜けられない`, section: sectionName(g), stumbles };
 }
 
 const goalOf = (i: number) => (i + 1 < course.obstacles.length ? course.obstacles[i + 1].at : course.finish);
-const fmt = (r: Result) => (r.ok ? `クリア (${r.time.toFixed(1)}秒)` : `✗ ${r.reason}`);
+const fmt = (r: Result, ref?: Result) =>
+  r.ok
+    ? `${r.time.toFixed(1)}秒${ref?.ok ? `（${r.time - ref.time >= 0 ? '+' : '−'}${Math.abs(r.time - ref.time).toFixed(1)}）` : ''}${r.stumbles ? `・乱れ${r.stumbles}回` : ''}`
+    : `✗ ${r.reason}`;
 
 // ───────── テスト ─────────
 
@@ -192,50 +199,66 @@ if (process.env.ONLY) {
 let failed = 0;
 console.log(`# コース「${course.name}」の難易度テスト\n`);
 
-// 1. アクセル押しっぱなしで通し（クラッシュしたらチェックポイントから再開し続ける）
-{
-  game.restart();
-  game.events.length = 0;
+const medals = course.medals;
+/** スタートからゴールまで通しで走らせる（クラッシュしたらチェックポイントから再開し続ける） */
+function fullRun(control: (g: Game) => BikeInput, limit = 300) {
+  const g = new Game(course);
   const crashes: { section: number; text: string }[] = [];
+  let stumbles = 0;
   let finished = false;
-  for (let i = 0; i < 300 * HZ && !finished; i++) {
-    game.step(fullThrottle());
-    for (const e of game.events)
-      if (e.type === 'crash')
-        crashes.push({ section: game.checkpoint, text: `${sectionName(game)}で「${e.reason}」（${(i / HZ).toFixed(1)}秒, x=${game.bike.chassis.getPosition().x.toFixed(0)}m）` });
-    game.events.length = 0;
-    finished = game.bike.chassis.getPosition().x >= course.finish;
+  let i = 0;
+  for (; i < limit * HZ && !finished; i++) {
+    g.step(control(g));
+    for (const e of g.events) {
+      if (e.type === 'crash') crashes.push({ section: g.checkpoint, text: `${sectionName(g)}で「${e.reason}」` });
+      if (e.type === 'stumble') stumbles++;
+    }
+    g.events.length = 0;
+    finished = g.bike.chassis.getPosition().x >= course.finish;
   }
-  const reached = Math.max(-1, ...crashes.map((c) => c.section));
-  console.log('## 1. アクセル押しっぱなしだけで走る（300秒、クラッシュしたらチェックポイントから再開）\n');
-  console.log(finished ? '- **ゴールできてしまった（NG）**' : `- ゴールできない（OK）。300秒で${crashes.length}回クラッシュ`);
-  console.log(`- 最初のクラッシュ：${crashes[0]?.text ?? 'なし'}`);
-  console.log(`- たどり着けた一番先：${reached >= 0 ? course.obstacles[reached].name : 'スタート直後'}（そこから先へ進めない：${crashes.at(-1)?.text ?? ''}）`);
-  if (finished || reached > 5) {
-    console.log('- **序盤〜中盤（6つ目まで）で止まっていない（NG）**');
+  return { finished, time: i / HZ, crashes, stumbles, reached: g.checkpoint };
+}
+const medalOf = (t: number) => (t <= medals.gold ? '金' : t <= medals.silver ? '銀' : t <= medals.bronze ? '銅' : 'メダルなし');
+
+// 1. アクセル押しっぱなしで通し
+{
+  const r = fullRun(fullThrottle);
+  console.log(`## 1. アクセル押しっぱなしだけで走る（最大300秒、クラッシュしたらチェックポイントから再開）\n`);
+  console.log(`- ${r.finished ? `ゴール：${r.time.toFixed(1)}秒（${medalOf(r.time)}）` : `300秒でゴールできない（たどり着いた一番先：${r.reached >= 0 ? course.obstacles[r.reached].name : 'スタート直後'}）`}`);
+  console.log(`- クラッシュ ${r.crashes.length}回・乱れた着地 ${r.stumbles}回`);
+  const where = new Map<string, number>();
+  for (const c of r.crashes) where.set(c.text, (where.get(c.text) ?? 0) + 1);
+  for (const [t, n] of where) console.log(`  - ${t} ×${n}`);
+  if (r.finished && r.time <= medals.bronze) {
+    console.log('- **押しっぱなしで銅メダル以内に入ってしまう（NG）**');
     failed++;
-  }
+  } else console.log(`- 銅メダル（${medals.bronze}秒）に届かない（OK）`);
   console.log('');
 }
 
 // 2. 障害物ごと
 console.log('## 2. 障害物ごとの結果（チェックポイントで止まった状態からスタート）\n');
-console.log('| # | 障害物 | アクセル押しっぱなし | 正しい操作 | コツを1つ抜くと |');
+console.log('| # | 障害物 | 正しい操作 | アクセル押しっぱなし | コツを1つ抜くと |');
 console.log('|---|---|---|---|---|');
 course.obstacles.forEach((o, i) => {
   const naive = run(game, o.at, goalOf(i), fullThrottle);
   const good = run(game, o.at, goalOf(i), (g) => skilled(g, TECH[o.id], o.marks));
   const [what, change] = WITHOUT[o.id];
   const without = run(game, o.at, goalOf(i), (g) => skilled(g, { ...TECH[o.id], ...change }, o.marks));
-  console.log(`| ${i + 1} | ${o.name} | ${fmt(naive)} | ${fmt(good)} | ${what} → ${fmt(without)} |`);
+  console.log(`| ${i + 1} | ${o.name} | ${good.ok ? fmt(good) : `**${fmt(good)}（NG）**`} | ${fmt(naive, good)} | ${what} → ${fmt(without, good)} |`);
   if (!good.ok) failed++;
 });
 
 // 3. 正しい操作で通し
 {
-  const r = run(game, course.start, course.finish, skilledAuto, 300);
-  console.log(`\n## 3. 正しい操作でスタートからゴールまで\n\n- ${r.ok ? `ノークラッシュでゴール（${r.time.toFixed(1)}秒）` : `**${r.section}で${fmt(r)}（NG）**`}`);
-  if (!r.ok) failed++;
+  const r = fullRun(skilledAuto);
+  console.log(`\n## 3. 正しい操作でスタートからゴールまで\n`);
+  console.log(`- ${r.finished ? `ゴール：${r.time.toFixed(1)}秒（${medalOf(r.time)}）` : '**ゴールできない（NG）**'}・クラッシュ ${r.crashes.length}回・乱れた着地 ${r.stumbles}回`);
+  for (const c of r.crashes) console.log(`  - ${c.text}`);
+  if (!r.finished || r.crashes.length || r.time > medals.gold) {
+    console.log(`- **ノークラッシュで金メダル（${medals.gold}秒）に届いていない（NG）**`);
+    failed++;
+  }
 }
 
 console.log(failed ? `\n**NG：${failed}件**` : '\n**すべてOK**');

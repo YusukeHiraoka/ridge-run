@@ -16,7 +16,9 @@ export type GameEvent =
   | { type: 'splash'; s: number }
   | { type: 'crash'; reason: string }
   | { type: 'gate'; index: number }
-  | { type: 'checkpoint'; index: number };
+  | { type: 'checkpoint'; index: number }
+  /** 転ばないが乱れた着地（大きく減速してよろける） */
+  | { type: 'stumble'; reason: string };
 
 interface WheelState {
   body: Body;
@@ -47,9 +49,8 @@ export class Game {
   /** 後輪が最後に急な登りにいてからの時間 */
   private climbTime = 9;
   private flipHold = 0;
-  /** アクセルを開けているのに進めない時間と、そのとき測り始めた位置 */
-  private stuckTime = 0;
-  private stuckX = 0;
+  /** 乱れた着地を1回の着地で2度数えないための待ち時間 */
+  private stumbleCooldown = 0;
   /** 後輪の空転量（音とパーティクル用） */
   slip = 0;
   rearSurface: Surface = 'hard';
@@ -99,8 +100,11 @@ export class Game {
     if (t === 'rear') this.bike.rearContacts += d;
     else if (t === 'front') this.bike.frontContacts += d;
     else if (t === 'head' && d > 0) {
+      // 頭や体が地面に強く当たったときだけ転ぶ（ゆっくり触れただけなら起き上がれる）
       const p = this.pitch();
-      this.crash(p > 0.8 ? this.backFlipReason() : p < -0.8 ? '前に突っ込んだ' : '頭から落ちた');
+      const v = this.bike.chassis.getLinearVelocity().length();
+      if (p > 1.2) this.crash(this.backFlipReason());
+      else if (p < -1.2 || v > T.headCrashSpeed) this.crash(p < -0.8 ? '前に回って頭から落ちた' : 'ライダーが地面に叩きつけられた');
     } else if (t === 'chassis' && d > 0) {
       // 車体が地面に当たっただけならOK。ひっくり返っていたらクラッシュ
       if (Math.abs(this.pitch()) > Math.PI * 0.55) this.crash('ひっくり返った');
@@ -116,6 +120,21 @@ export class Game {
   /** 後ろにひっくり返った原因：直前まで登っていたら「登りで」 */
   private backFlipReason() {
     return this.climbTime < 1.2 ? '登りでひっくり返った' : 'ウィリーしすぎてひっくり返った';
+  }
+
+  /** 乱れた着地：車体がグラッと揺れて大きく減速し、サスが底づきする（転ばない） */
+  private stumble(reason: string) {
+    if (this.stumbleCooldown > 0 || this.crashTimer > 0) return;
+    this.stumbleCooldown = 0.4;
+    const b = this.bike;
+    const k = 1 - T.badLandSlow;
+    for (const body of [b.chassis, b.rear, b.front]) body.setLinearVelocity(body.getLinearVelocity().mul(k));
+    const m = b.chassis.getMass();
+    b.chassis.applyLinearImpulse(new Vec2(0, -m * T.badLandSquash), b.chassis.getWorldCenter());
+    // グラッと揺れる（前下がりなら前を、前上がりなら後ろを下げる向きに）
+    const dir = this.pitch() >= 0 ? -1 : 1;
+    b.chassis.applyAngularImpulse(dir * b.chassis.getInertia() * 1.2);
+    this.events.push({ type: 'stumble', reason });
   }
 
   private crash(reason: string) {
@@ -143,8 +162,7 @@ export class Game {
     this.flipHold = 0;
     this.climbTime = 9;
     this.slip = 0;
-    this.stuckTime = 0;
-    this.stuckX = x;
+    this.stumbleCooldown = 0;
     this.lastX = x;
   }
 
@@ -174,14 +192,7 @@ export class Game {
 
     this.detectLandings();
     this.detectFlip();
-    // アクセルを開けても3秒進めなければ、原因を出してチェックポイントからやり直す
-    const bx = bike.chassis.getPosition().x;
-    if (!active || !input.throttle || bx > this.stuckX + 0.5) {
-      this.stuckTime = 0;
-      this.stuckX = bx;
-    } else this.stuckTime += dt;
-    if (this.stuckTime > 3)
-      this.crash(this.rearSurface === 'mud' && this.slip > 2 ? '泥で空転して進めない（アクセルを開けすぎ）' : '引っかかって進めない');
+    this.stumbleCooldown -= dt;
     this.emitParticles(dt);
     this.detectGates();
     this.particles.update(dt, this.terrain);
@@ -220,8 +231,14 @@ export class Game {
     // 一瞬だけの角度（コブの谷など）では転ばない。しばらく続いたらクラッシュ
     const back = b.rearContacts > 0 && b.frontContacts === 0 && angleDiff(a, rearSlope) * deg > T.loopoutAngle;
     const front = b.frontContacts > 0 && b.rearContacts === 0 && angleDiff(a, frontSlope) * deg < -T.endoAngle;
-    this.flipHold = back || front ? this.flipHold + STEP : 0;
-    if (this.flipHold >= T.flipHold) this.crash(back ? this.backFlipReason() : '前につんのめった');
+    this.flipHold = back ? this.flipHold + STEP : 0;
+    if (this.flipHold >= T.flipHold) this.crash(this.backFlipReason());
+    // つんのめり：転ばないが、前輪に体重が乗って失速する。前を少し持ち上げて立て直せるようにする
+    if (front) {
+      const k = 1 - T.endoSlow * STEP;
+      for (const body of [b.chassis, b.rear, b.front]) body.setLinearVelocity(body.getLinearVelocity().mul(k));
+      b.chassis.applyAngularImpulse(T.endoRecover * STEP);
+    }
   }
 
   /** 泥の転がり抵抗と水の抵抗 */
@@ -267,10 +284,12 @@ export class Game {
         const pitch = angleDiff(bike.chassis.getAngle(), slope) * (180 / Math.PI);
         const diff = Math.abs(pitch);
         const otherUp = i === 0 ? bike.frontContacts === 0 : bike.rearContacts === 0;
-        if (impact >= T.crashImpact) this.crash('強く叩きつけられた');
-        else if (strength >= 1 && i === 1 && otherUp && pitch < -T.noseLandAngle) this.crash('前輪から着地した');
-        else if (strength >= 1 && i === 0 && otherUp && pitch > T.tailLandAngle) this.crash('後輪だけで着地して後ろに倒れた');
-        else if (strength >= 1 && diff > T.crashLandAngle) this.crash('着地の角度が合っていない');
+        // 転ぶのは角度が大きくずれたときだけ。それ以外の悪い着地はタイムロス
+        if (strength >= 1 && diff > T.crashLandAngle) this.crash('着地の角度が大きくずれて転んだ');
+        else if (impact >= T.slamImpact) this.stumble('飛びすぎて叩きつけた');
+        else if (strength >= 1 && i === 1 && otherUp && pitch < -T.noseLandAngle) this.stumble('前輪から着地した');
+        else if (strength >= 1 && i === 0 && otherUp && pitch > T.tailLandAngle) this.stumble('後輪だけで着地した');
+        else if (strength >= 1 && diff > T.badLandAngle) this.stumble('着地の角度がずれた');
         // もう片方の車輪もほぼ同時に着地していたら「きれいな着地」
         const other = this.wheels[1 - i];
         if (this.time - other.landedAt < T.cleanLandWindow && other.landedAt > 0 && diff < T.cleanLandAngle && impact > 2) {

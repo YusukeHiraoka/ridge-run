@@ -60,6 +60,12 @@ export interface RiderJoints {
 export class Rider {
   private lean = 0;
   private started = false;
+  private staggerT = 0;
+
+  /** よろける（乱れた着地） */
+  stagger() {
+    this.staggerT = 0.8;
+  }
 
   /** lean: -1(後傾)〜+1(前傾), squat: 衝撃の沈み込み（+で沈む, -で伸び上がる） */
   update(dt: number, lean: number, squat: number): RiderJoints {
@@ -68,7 +74,16 @@ export class Rider {
       this.started = true;
     }
     this.lean += (lean - this.lean) * (1 - Math.exp(-dt * T.riderSmooth));
-    return solvePose(this.lean, squat);
+    // よろけ：体が前後に揺さぶられて、膝が沈む
+    let wob = 0;
+    let sq = 0;
+    if (this.staggerT > 0) {
+      this.staggerT = Math.max(0, this.staggerT - dt);
+      const k = this.staggerT / 0.8;
+      wob = Math.sin((0.8 - this.staggerT) * 22) * 0.9 * k;
+      sq = 0.6 * k;
+    }
+    return solvePose(Math.max(-1, Math.min(1, this.lean + wob)), squat + sq);
   }
 
   snap() {
