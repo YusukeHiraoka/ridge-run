@@ -5,8 +5,8 @@
 -- 1. 今のコースかどうかの印
 alter table public.course_limits add column if not exists active boolean not null default true;
 
--- 2. 新しいコースID の下限タイム（80秒より速いタイムは受け付けない）
-insert into public.course_limits (course_id, min_ms, active) values ('ridge-trial-v2', 80000, true)
+-- 2. 新しいコースID の下限タイム（60秒より速いタイムは受け付けない）
+insert into public.course_limits (course_id, min_ms, active) values ('ridge-trial-v2', 60000, true)
 on conflict (course_id) do update set min_ms = excluded.min_ms, active = true;
 
 -- 3. 古いコースID は「古いバージョン」にする（新しいタイムを受け付けない・総合ランキングに数えない）

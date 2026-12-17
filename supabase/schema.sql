@@ -45,8 +45,8 @@ alter table public.course_limits add column if not exists active boolean not nul
 insert into public.course_limits (course_id, min_ms, active) values
   ('ridge-trial', 50000, false),
   ('ridge-trial-2', 80000, false),
-  ('ridge-trial-v2', 80000, true),
-  ('forest-trail-v1', 95000, true)
+  ('ridge-trial-v2', 60000, true),
+  ('forest-trail-v1', 55000, true)
 on conflict (course_id) do update set min_ms = excluded.min_ms, active = excluded.active;
 
 -- ───────── 読み取りの権限（RLS） ─────────
