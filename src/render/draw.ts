@@ -2,6 +2,7 @@ import { FRONT_AXIS, GEO } from '../physics/bike';
 import type { Terrain } from '../physics/terrain';
 import type { Surface } from '../data/courses/test';
 import { drawRiderFar, drawRiderNear, type RiderJoints } from './rider';
+import { makeRng } from '../game/rng';
 
 /** 補間済みのバイクの姿勢（描画用） */
 export interface BikePose {
@@ -304,4 +305,90 @@ function drawShock(ctx: CanvasRenderingContext2D, top: V, bot: V) {
     ctx.lineTo(a.x + ux * L * t - uy * side, a.y + uy * L * t + ux * side);
   }
   ctx.stroke();
+}
+
+// ── 丸太と岩 ──
+// 岩は地面より先に描く（埋まっている部分が地面の塗りで隠れる）。丸太は地面のあとに描く（土の台や土手に寄りかかって見える）
+
+const rockShapes = new Map<number, [number, number][]>();
+/** 岩の形（シードで決まるでこぼこの多角形。半径1） */
+function rockShape(seed: number) {
+  let pts = rockShapes.get(seed);
+  if (!pts) {
+    const r = makeRng(seed);
+    const n = 9;
+    pts = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + (r() - 0.5) * 0.4;
+      const k = 0.88 + r() * 0.2;
+      pts.push([Math.cos(a) * k, Math.sin(a) * k]);
+    }
+    rockShapes.set(seed, pts);
+  }
+  return pts;
+}
+
+function drawLog(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, a: number) {
+  // 横から見た丸太の切り口：樹皮・木口・年輪・ひび
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(a);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#4e3220';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.84, 0, Math.PI * 2);
+  ctx.fillStyle = '#d6a66b';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(120,78,40,0.55)';
+  ctx.lineWidth = r * 0.05;
+  for (const k of [0.62, 0.42, 0.22]) {
+    ctx.beginPath();
+    ctx.arc(r * 0.04, -r * 0.03, r * k, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // ひび（回っているのが見えるように）
+  ctx.strokeStyle = '#6a4426';
+  ctx.lineWidth = r * 0.07;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(r * 0.8, r * 0.12);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawRock(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, seed: number) {
+  const pts = rockShape(seed);
+  ctx.beginPath();
+  pts.forEach(([px, py], i) => (i ? ctx.lineTo(x + px * r, y + py * r) : ctx.moveTo(x + px * r, y + py * r)));
+  ctx.closePath();
+  const g = ctx.createLinearGradient(x - r * 0.5, y + r, x + r * 0.4, y - r * 0.6);
+  g.addColorStop(0, '#b9b3a8');
+  g.addColorStop(0.55, '#857e74');
+  g.addColorStop(1, '#4f4a44');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = '#3a3530';
+  ctx.lineWidth = Math.max(0.03, r * 0.08);
+  ctx.stroke();
+  // 上の面のハイライト
+  ctx.beginPath();
+  ctx.ellipse(x - r * 0.25, y + r * 0.5, r * 0.35, r * 0.14, -0.3, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.fill();
+}
+
+export function drawProps(ctx: CanvasRenderingContext2D, t: Terrain, minX: number, maxX: number, kind: 'log' | 'rock') {
+  for (const p of t.fixed) {
+    if (p.kind !== kind || p.x + p.r < minX || p.x - p.r > maxX) continue;
+    if (p.kind === 'log') drawLog(ctx, p.x, p.y, p.r, 0.4 + p.x);
+    else drawRock(ctx, p.x, p.y, p.r, p.seed ?? 1);
+  }
+  if (kind === 'rock') return;
+  for (const m of t.moving) {
+    const pos = m.body.getPosition();
+    if (pos.x + m.prop.r < minX || pos.x - m.prop.r > maxX) continue;
+    drawLog(ctx, pos.x, pos.y, m.prop.r, m.body.getAngle() + m.prop.x);
+  }
 }

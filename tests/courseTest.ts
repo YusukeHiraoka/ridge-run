@@ -78,6 +78,11 @@ const TECH: Record<string, Technique> = {
   stepup: { speed: 5, wheelie: { pre: 1.5 } },
   kicker: { speed: 11, edgeBack: 0.8, airBias: 0.05 },
   triple: { speed: 15 },
+  // 丸太ゾーンは複数のライン：速さ4で前輪を上げて1本ずつ（約17秒）、速さ6〜8で台から飛び越える（約12秒）。
+  // テストは遅めでも確実な前輪を上げるラインで確かめる
+  logzone: { speed: 4, wheelie: { pre: 1.3 } },
+  rocks: { speed: 4.5, wheelie: { pre: 1.4 }, maxPitch: 0.3 },
+  bigjump: { speed: 20.5 },
 };
 
 /** その障害物のコツを1つ抜いた操作（抜くと失敗するなら、そのコツは必要） */
@@ -91,6 +96,9 @@ const WITHOUT: Record<string, [string, Partial<Technique>]> = {
   stepup: ['前輪を上げない', { wheelie: null }],
   kicker: ['後傾しない', { forbid: ['back'] }],
   triple: ['ブレーキを使わない（全開）', { speed: 99, forbid: ['brake'] }],
+  logzone: ['前輪を上げない', { wheelie: null }],
+  rocks: ['速さを抑えない（全開）', { speed: 99 }],
+  bigjump: ['ブレーキを使わない（全開）', { speed: 99, forbid: ['brake'] }],
 };
 
 function skilled(g: Game, tech: Technique, marks: number[]): BikeInput {
@@ -210,18 +218,22 @@ function fullRun(control: (g: Game) => BikeInput, limit = 300) {
   const g = new Game(course);
   const crashes: { section: number; text: string }[] = [];
   let stumbles = 0;
+  const stumbleAt: string[] = [];
   let finished = false;
   let i = 0;
   for (; i < limit * HZ && !finished; i++) {
     g.step(control(g));
     for (const e of g.events) {
       if (e.type === 'crash') crashes.push({ section: g.checkpoint, text: `${sectionName(g)}で「${e.reason}」` });
-      if (e.type === 'stumble') stumbles++;
+      if (e.type === 'stumble') {
+        stumbles++;
+        stumbleAt.push(`${sectionName(g)}（${e.reason}）`);
+      }
     }
     g.events.length = 0;
     finished = g.bike.chassis.getPosition().x >= course.finish;
   }
-  return { finished, time: i / HZ, crashes, stumbles, reached: g.checkpoint };
+  return { finished, time: i / HZ, crashes, stumbles, stumbleAt, reached: g.checkpoint };
 }
 const medalOf = (t: number) => (t <= medals.gold ? '金' : t <= medals.silver ? '銀' : t <= medals.bronze ? '銅' : 'メダルなし');
 
@@ -258,7 +270,7 @@ course.obstacles.forEach((o, i) => {
 {
   const r = fullRun(skilledAuto);
   console.log(`\n## 3. 正しい操作でスタートからゴールまで\n`);
-  console.log(`- ${r.finished ? `ゴール：${r.time.toFixed(1)}秒（${medalOf(r.time)}）` : '**ゴールできない（NG）**'}・クラッシュ ${r.crashes.length}回・乱れた着地 ${r.stumbles}回`);
+  console.log(`- ${r.finished ? `ゴール：${r.time.toFixed(1)}秒（${medalOf(r.time)}）` : '**ゴールできない（NG）**'}・クラッシュ ${r.crashes.length}回・乱れた着地 ${r.stumbles}回${r.stumbleAt.length ? `（${r.stumbleAt.join('、')}）` : ''}`);
   for (const c of r.crashes) console.log(`  - ${c.text}`);
   if (!r.finished || r.crashes.length || r.time > medals.gold) {
     console.log(`- **ノークラッシュで金メダル（${medals.gold}秒）に届いていない（NG）**`);

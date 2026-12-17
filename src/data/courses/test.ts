@@ -2,6 +2,8 @@
 // アクセル押しっぱなしでは抜けられず、体重移動・アクセルの加減・ブレーキを使い分ける。
 // 形はあとで JSON に書き出せるよう、点列・路面区間・水面などのデータだけで表す。
 
+import { makeRng } from '../../game/rng';
+
 export type Surface = 'hard' | 'mud' | 'water';
 
 export interface CourseData {
@@ -20,6 +22,22 @@ export interface CourseData {
   marshals: number[];
   /** 障害物。at はその手前のチェックポイント（クラッシュしたらここから再開） */
   obstacles: Obstacle[];
+  /** 丸太と岩（地形の線とは別の当たり判定を持つ） */
+  props: Prop[];
+  /** カメラを大きく引く区間（height：画面の縦に映す高さ m） */
+  wide: { from: number; to: number; height: number }[];
+  /** スローモーションをかける踏み切りの位置（大ジャンプの先端） */
+  slowmo: number[];
+}
+
+export interface Prop {
+  kind: 'log' | 'rock';
+  x: number; // 中心
+  y: number;
+  r: number; // 半径
+  /** roll：転がる丸太、sink：乗ると少し沈む丸太。なし＝固定 */
+  move?: 'roll' | 'sink';
+  seed?: number; // 岩の形
 }
 
 export interface Obstacle {
@@ -37,6 +55,10 @@ export interface Gate {
   title: string; // 架空の大会名・スポンサー名
   sub: string;
 }
+
+// 大ジャンプ：踏み切り先の台の長さ (m)・着地の坂の曲がり方
+const BIG_DECK = 8.8;
+const BIG_K = 0.01167; // 坂の曲がり方（30m先で傾きが -0.7）
 
 // キッカーの先の溝（深さ・底の長さ・出口の坂の長さ, m）
 const KICK_DITCH = 1.4;
@@ -78,6 +100,16 @@ function build(): CourseData {
   const marshals: number[] = [];
   const surfaces: CourseData['surfaces'] = [];
   const water: CourseData['water'] = [];
+  const props: Prop[] = [];
+  const wide: CourseData['wide'] = [];
+  const slowmo: number[] = [];
+  const rng = makeRng(777);
+  /** 地面に置いた丸太（中心が地面から r の高さ）。dx：今の x からの位置 */
+  const putLog = (dx: number, r: number, move?: Prop['move'], lift = 0) =>
+    props.push({ kind: 'log', x: x + dx, y: pointY(pts, x + dx) + r + lift, r, move });
+  /** 半分ほど埋まった岩。out：地面から出ている高さ */
+  const putRock = (dx: number, r: number, out: number) =>
+    props.push({ kind: 'rock', x: x + dx, y: pointY(pts, x + dx) + out - r, r, seed: Math.floor(rng() * 1e6) });
   /** ここにチェックポイントを置き、run m の平らな助走路を作る */
   const obstacle = (o: Omit<Obstacle, 'at' | 'marks'>, run: number) => {
     const ob: Obstacle = { ...o, at: x + 2, marks: [] };
@@ -121,6 +153,38 @@ function build(): CourseData {
   surfaces.push({ from: w1 + 1, to: x - 1, type: 'water' });
   flat(10);
 
+  // ④ 丸太ゾーン：転がる丸太 → 丸太の山（下2本・上1本）→ 沈む丸太2本
+  const logz = obstacle({ id: 'logzone', name: '丸太ゾーン', sign: '丸太の山は飛ぶか、乗り越えるか', tip: '転がる丸太はゆっくり後傾で前輪を乗せる。丸太の山は、手前の土の台から時速25kmくらいで飛び越えるか、ゆっくり台に乗ってから前輪を上げて山を越える。沈む丸太は前輪を上げてポンと越える' }, 16);
+  // 転がる丸太：浅いくぼみの中に置く（押すと転がって、また戻ってくる）
+  ease(1.4, -0.14);
+  flat(2);
+  putLog(-1, 0.2, 'roll');
+  logz.marks.push(x - 1.2);
+  ease(1.4, 0.14);
+  flat(9);
+  // 丸太の山：手前の土の台（高さ0.5m）に寄せて、下2本・上1本の丸太を積む。後ろは土の土手。
+  // 速ければ台から山を飛び越えて土手に着地、遅ければ台から下の丸太に乗り、前輪を上げて上の丸太を越える
+  const LR = 0.3;
+  ramp(3.2, 0.5);
+  logz.marks.push(x);
+  const lip = x;
+  wall(-0.5, 0.15);
+  props.push({ kind: 'log', x: lip + LR + 0.05, y: y + LR, r: LR });
+  props.push({ kind: 'log', x: lip + 3 * LR + 0.05, y: y + LR, r: LR });
+  props.push({ kind: 'log', x: lip + 2 * LR + 0.05, y: y + LR + 2 * LR * Math.sin(Math.PI / 3), r: LR });
+  logz.marks.push(lip + 2 * LR + 0.05);
+  flat(3 * LR + 0.05 - 0.15);
+  wall(0.55, 0.1);
+  ease(6, -0.55);
+  flat(10);
+  // 沈む丸太
+  for (let i = 0; i < 2; i++) {
+    putLog(0, 0.24, 'sink');
+    logz.marks.push(x);
+    flat(6);
+  }
+  flat(8);
+
   // ④ 泥の登り坂：開けすぎると空転して登れない
   const mud = obstacle({ id: 'mudclimb', name: '泥の登り坂', sign: '泥の登りは開けすぎない', tip: '泥の手前で時速35〜40kmまで勢いをつけ、坂ではアクセルを開け閉め（ポンポン）して空転させない' }, 26);
   mud.marks.push(x);
@@ -149,6 +213,30 @@ function build(): CourseData {
   flat(7);
   logs.marks.push(x);
   log(0.5, 0.5);
+  flat(12);
+
+  // ⑧ ロックガーデン：大小の岩。ラインを選び、跳ねるバイクをアクセルと体重移動で抑える
+  const rocks = obstacle({ id: 'rocks', name: 'ロックガーデン', sign: '岩は一定の速さで、前輪を軽く', tip: '時速15kmくらいを保ち、少し後傾して前輪を軽くする。大きな岩の手前では後傾＋アクセルで前輪を上げ、乗ったら前傾。速すぎると跳ねて前に回る' }, 14);
+  const rockLine = (len: number, gap: number, rMin: number, rMax: number, outK: number) => {
+    const end = x + len;
+    while (x < end) {
+      const r = rMin + rng() * (rMax - rMin);
+      putRock(0, r, r * outK);
+      flat(gap * (0.7 + rng() * 0.6));
+    }
+  };
+  rockLine(10, 0.9, 0.12, 0.22, 1.1); // 小さい岩の連続（跳ねる）
+  flat(2);
+  putRock(0, 0.55, 0.62); // 大きな岩（前輪を上げる）
+  rocks.marks.push(x - 0.55);
+  flat(4);
+  rockLine(8, 1.1, 0.15, 0.28, 1.0);
+  flat(2);
+  putRock(0, 0.5, 0.5);
+  putRock(0.75, 0.4, 0.75); // 2つ重なった岩の段
+  rocks.marks.push(x - 0.5);
+  flat(4);
+  rockLine(7, 0.9, 0.12, 0.24, 1.1);
   flat(12);
 
   // ⑦ ステップアップ：高い段差を登る
@@ -191,6 +279,26 @@ function build(): CourseData {
   hump();
   hump();
   hump(); // トリプル
+  flat(16);
+
+  // ⑫ 大ジャンプ：長い下り → 大きな踏み切り → 長い滞空 → 遠くの下り坂に着地
+  const big = obstacle({ id: 'bigjump', name: '大ジャンプ', sign: '大ジャンプは速さを合わせて', tip: '下りでブレーキを使って時速60kmくらいに合わせて踏み切る。空中で着地の下り坂に車体を合わせる。余裕があれば後傾でバク転（大きな得点）' }, 10);
+  const wideFrom = x;
+  ease(48, -15);
+  flat(8);
+  gates.push({ x: x - 2, kind: 'jump', title: 'TENKU AIR FEST', sub: 'GIANT JUMP' });
+  ramp(6, 2.7); // 先端の角度は約28°
+  big.marks.push(x);
+  slowmo.push(x);
+  // 踏み切りの先：少し下がった平らな台（飛距離が足りないとここに落ちる）
+  wall(-1.5, 0.6);
+  flat(BIG_DECK);
+  marshals.push(x - 2);
+  // 着地の下り坂：飛ぶ線に沿ってだんだん急になる（速さが多少ずれても坂に着地できる）
+  seg(30, (t) => -BIG_K * (30 * t) ** 2, 0.5);
+  seg(12, (t) => -0.7 * 12 * t, 0.5);
+  seg(24, (t) => -0.7 * 24 * (t - (t * t) / 2), 0.5); // 傾きを 0 までなめらかに戻す
+  wide.push({ from: wideFrom, to: x - 4, height: 24 });
   flat(30);
   const finish = x;
   flat(60); // ゴール後に止まりきれる長さ
@@ -200,10 +308,11 @@ function build(): CourseData {
   for (const w of water) w.level = pointY(pts, w.from) - 0.15;
 
   return {
-    id: 'ridge-trial',
+    // 丸太ゾーン・ロックガーデン・大ジャンプを足して長くなったので、前の記録と混ざらないよう id を変えた
+    id: 'ridge-trial-2',
     name: '尾根の試練',
-    // 正しい操作（ノークラッシュ）が約75秒。金は少しのミスなら届くくらい
-    medals: { gold: 82, silver: 95, bronze: 115 },
+    // 正しい操作（ノークラッシュ）が約118秒。金は少しのミスなら届くくらい
+    medals: { gold: 130, silver: 150, bronze: 180 },
     points: pts,
     surfaces,
     water,
@@ -212,6 +321,9 @@ function build(): CourseData {
     gates: [{ x: 4, kind: 'start', title: 'RIDGE CUP 2026', sub: 'ROUND 1 · START' }, ...gates, { x: finish, kind: 'finish', title: 'FINISH', sub: 'RIDGE CUP 2026' }],
     marshals,
     obstacles,
+    props,
+    wide,
+    slowmo,
   };
 }
 

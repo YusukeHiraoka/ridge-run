@@ -2,7 +2,7 @@ import { T } from './config/tuning';
 import { Game, STEP } from './game/game';
 import { testCourse } from './data/courses/test';
 import { Camera } from './render/camera';
-import { drawBackground, drawBike, drawTerrain, drawWater, type BikePose } from './render/draw';
+import { drawBackground, drawBike, drawProps, drawTerrain, drawWater, type BikePose } from './render/draw';
 import { Rider } from './render/rider';
 import { CourseDecor } from './render/course';
 import { Fireworks } from './render/fireworks';
@@ -161,6 +161,8 @@ input.onRestart = () => {
 };
 function restart() {
   scoreHud.reset();
+  slowLeft = 0;
+  slowPrevX = game.terrain.course.start;
   race.restart();
   rider.snap();
   ghostView.reset();
@@ -232,9 +234,34 @@ let lastJumpGate = -99; // ジャンプ台のゲートを通過した時刻
 let lavishDone = true;
 /** ゲート通過直後の大ジャンプ・きれいな着地で花火を豪華にする */
 function lavish() {
-  if (lavishDone || game.time - lastJumpGate > 4) return;
+  if (lavishDone || game.time - lastJumpGate > 5) return;
   lavishDone = true;
-  launchVolley(5, 2.6);
+  if (bigZone()) launchVolley(9, 3.2);
+  else launchVolley(5, 2.6);
+}
+/** 大ジャンプの区間にいるか（カメラを引き、得点を増やし、花火を豪華にする） */
+function bigZone(x = game.bike.chassis.getPosition().x) {
+  return game.terrain.course.wide.find((z) => x >= z.from && x <= z.to);
+}
+/** スローモーションの残り時間（実時間の秒） */
+let slowLeft = 0;
+let slowPrevX = 0;
+/** 大ジャンプの踏み切りを越えた瞬間にスローをかけ、花火を上げる */
+function checkSlowmo(x: number) {
+  for (const lip of game.terrain.course.slowmo) {
+    if (slowPrevX < lip && x >= lip && race.state === 'racing' && game.bike.speed > 10) {
+      if (T.slowmoOn) slowLeft = T.slowmoTime;
+      launchVolley(7, 3);
+      cam.addTrauma(0.25);
+    }
+  }
+  slowPrevX = x;
+}
+/** 今の時間の進み方（1=ふつう）。終わりぎわはなめらかに戻す */
+function timeScale() {
+  if (slowLeft <= 0) return 1;
+  const k = Math.min(1, slowLeft / (T.slowmoTime * 0.35));
+  return 1 + (T.slowmoScale - 1) * k;
 }
 
 // ── 着地・トリックの文字 ──
@@ -317,7 +344,8 @@ function handleEvents() {
         const mult = Math.min(combo, T.comboMax);
         trick(j.word, j.rank, combo >= 2 ? `COMBO x${mult}` : '');
         // ゴールしたあとやカウントダウン中は点にしない
-        if (race.state === 'racing') scoreHud.add(scoreAir(e, j.word) * mult, bikeScreen[0], bikeScreen[1], dpr, RANK_COLOR[j.rank], mult >= 2 ? ` x${mult}` : '');
+        const big = bigZone() ? T.scoreBigJump : 1;
+        if (race.state === 'racing') scoreHud.add(Math.round(scoreAir(e, j.word) * mult * big), bikeScreen[0], bikeScreen[1], dpr, RANK_COLOR[j.rank], mult >= 2 ? ` x${mult}` : '');
         break;
       }
       case 'gate': {
@@ -377,7 +405,9 @@ function frame(now: number) {
   // タイトルなどの画面を開いている間は止める（リザルトの間はバイクが止まるまで動かす）
   const running = !paused && (screen === null || screen === 'result');
   if (running) {
-    acc += dt;
+    // スローモーション：物理は同じ固定ステップのまま、1フレームで進める量を減らす
+    acc += dt * timeScale();
+    slowLeft = Math.max(0, slowLeft - dt);
     const inp = input.read();
     while (acc >= STEP) {
       prev.set(curr);
@@ -392,8 +422,9 @@ function frame(now: number) {
       if (resultDelay <= 0) showResult();
     }
     if (split) split.age += dt;
-    fireworks.update(dt);
+    fireworks.update(dt * timeScale());
     updateSigns(game.bike.chassis.getPosition().x);
+    checkSlowmo(game.bike.chassis.getPosition().x);
   }
   const alpha = running ? acc / STEP : 1;
   const L = (i: number) => prev[i] + (curr[i] - prev[i]) * alpha;
@@ -409,6 +440,7 @@ function frame(now: number) {
   };
   const vel = bike.chassis.getLinearVelocity();
   cam.aspect = W / H;
+  cam.wideTarget = (bigZone(pose.cx)?.height ?? 0) * T.wideZoom;
   if (running) cam.update(dt, pose.cx, pose.cy, vel.x, vel.y, game.terrain.heightAt(pose.cx + vel.x * 0.4));
 
   // ── 音 ──
@@ -450,7 +482,9 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
   fireworks.draw(ctx, minX, maxX, t);
   decor.drawBack(ctx, minX, maxX, bottom, t, pose.cx);
   drawWater(ctx, game.terrain, minX, maxX, t, false);
+  drawProps(ctx, game.terrain, minX, maxX, 'rock');
   drawTerrain(ctx, game.terrain, minX, maxX, bottom, cam.viewY + halfH);
+  drawProps(ctx, game.terrain, minX, maxX, 'log');
   decor.drawTrackside(ctx, minX, maxX, t, pose.cx, signsSeen);
   game.particles.draw(ctx, 0, minX, maxX);
   if (race.best && race.state !== 'countdown') ghostView.draw(ctx, race.best.ghost, race.time, paused ? 0 : dt, ppm);

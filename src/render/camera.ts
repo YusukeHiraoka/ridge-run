@@ -24,6 +24,9 @@ export class Camera {
   viewHeight = T.camViewHeight;
   /** 画面の横÷縦。縦画面でも横に十分見えるようにする */
   aspect = 16 / 9;
+  /** 大ジャンプの区間で広げる縦の高さ（0=ふつう）。ゆっくり広がり、ゆっくり戻る */
+  private wideH = 0;
+  wideTarget = 0;
 
   snap(x: number, y: number) {
     this.x = x;
@@ -75,6 +78,8 @@ export class Camera {
     this.angle = T.shakeMaxAngle * shake * noise(f, 3.7);
     let base = Math.max(T.camViewHeight * (1 + T.camZoomOut * this.speedZoom), this.above * 1.5 + 5);
     base = Math.max(base, 15 / this.aspect); // 縦画面でも横に15mは見せる
+    this.wideH += (this.wideTarget - this.wideH) * Math.min(1, dt * (this.wideTarget > this.wideH ? 0.9 : 0.6));
+    base = Math.max(base, this.wideH);
     this.viewHeight = base * (1 + this.punch * Math.min(1, T.shakeScale));
   }
 }

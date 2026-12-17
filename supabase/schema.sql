@@ -40,7 +40,8 @@ create table if not exists public.course_limits (
   min_ms integer not null
 );
 insert into public.course_limits (course_id, min_ms) values
-  ('ridge-trial', 50000)
+  ('ridge-trial', 50000),
+  ('ridge-trial-2', 80000)
 on conflict (course_id) do update set min_ms = excluded.min_ms;
 
 -- ───────── 読み取りの権限（RLS） ─────────

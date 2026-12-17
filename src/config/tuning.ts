@@ -110,6 +110,16 @@ export const T = {
   scoreFlip: 2000, // 1回転。2回転で2倍、3回転で4倍…
   comboMax: 10, // コンボ倍率の上限
 
+  // ── 大ジャンプの演出 ──
+  slowmoOn: 1, // 大ジャンプの踏み切りでスローモーション（1=オン 0=オフ）
+  slowmoScale: 0.35, // スローのときの速さ（1=ふつう）
+  slowmoTime: 0.9, // スローを続ける時間（実時間の秒）
+  wideZoom: 1, // 大ジャンプの区間でカメラを引く強さ（0=引かない, 1=コースの指定どおり）
+  scoreBigJump: 2, // 大ジャンプでの得点の倍率（フリップも含む）
+
+  // ── 丸太 ──
+  logSink: 0.14, // 乗ると沈む丸太が沈む深さ (m)
+
   // ── 大会の雰囲気 ──
   crowdAmount: 1.0, // 観客の人数（0〜1の割合）。重いと自動で減る
   flagAmount: 1.0, // 旗の数（0〜1の割合）。重いと自動で減る
@@ -278,6 +288,11 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['scorePerHeight', 'スコア：高さ1mごと', 0, 500, 5],
       ['scoreFlip', 'スコア：1回転', 0, 20000, 100],
       ['comboMax', 'コンボ倍率の上限', 1, 30, 1],
+      ['slowmoOn', '大ジャンプでスロー（1=オン 0=オフ）', 0, 1, 1],
+      ['slowmoScale', 'スローの速さ', 0.1, 1, 0.05],
+      ['slowmoTime', 'スローの長さ (秒)', 0.2, 3, 0.1],
+      ['wideZoom', '大ジャンプでカメラを引く強さ', 0, 1.5, 0.05],
+      ['scoreBigJump', '大ジャンプの得点の倍率', 1, 5, 0.5],
     ],
   },
   {
@@ -296,6 +311,7 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
     items: [
       ['frictionHard', '固い土の摩擦', 0.1, 2, 0.05],
       ['frictionMud', '泥の摩擦', 0.05, 2, 0.05],
+      ['logSink', '沈む丸太の深さ (m・リロードで反映)', 0, 0.4, 0.01],
       ['frictionWater', '水たまりの摩擦', 0.05, 2, 0.05],
       ['dragMud', '泥の抵抗', 0, 200, 1],
       ['dragWater', '水の抵抗', 0, 80, 1],

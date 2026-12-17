@@ -174,6 +174,7 @@ export class Game {
 
   /** x の位置に止まった状態で置き直す（チェックポイントからの再開・テスト用） */
   respawn(x: number) {
+    this.terrain.resetProps();
     this.bike.reset(x, this.terrain.heightAt(x), this.terrain.slopeAt(x));
     for (const w of this.wheels) {
       w.air = 0;

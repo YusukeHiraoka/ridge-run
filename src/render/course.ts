@@ -52,10 +52,12 @@ export class CourseDecor {
     }
     const inWater = (x: number) => t.waterLevelAt(x) !== null;
     const { start, finish } = t.course;
+    // 大ジャンプのまわりは観客とのぼり旗を倍に（大会のいちばんの見せ場）
+    const dense = (x: number) => t.course.wide.some((z) => x > z.from - 10 && x < z.to + 10);
     // 観客（後列→前列の順に並べる：奥から描くため）
     for (const row of [1, 0]) {
-      for (let x = start - 25; x < finish + 15; x += 0.45 + r() * 0.5) {
-        if (r() < 0.12) x += 2 + r() * 3; // ところどころ切れ目
+      for (let x = start - 25; x < finish + 15; x += (0.45 + r() * 0.5) * (dense(x) ? 0.5 : 1)) {
+        if (r() < 0.12 && !dense(x)) x += 2 + r() * 3; // ところどころ切れ目
         this.people.push({
           x,
           row,
@@ -68,7 +70,7 @@ export class CourseDecor {
         });
       }
     }
-    for (let x = start - 20; x < finish + 15; x += 7 + r() * 6) {
+    for (let x = start - 20; x < finish + 15; x += (7 + r() * 6) * (dense(x) ? 0.45 : 1)) {
       const c = Math.floor(r() * FLAG_COLORS.length);
       this.nobori.push({ x, c1: FLAG_COLORS[c], c2: FLAG_COLORS[(c + 3) % FLAG_COLORS.length], r: r() });
     }
