@@ -178,6 +178,8 @@ export const ICONS = {
     `<g class="gr">${Array.from({ length: 8 }, (_, i) => `<rect x="10.5" y="1" width="3" height="5" rx="0.6" stroke="none" transform="rotate(${i * 45} 12 12)"/>`).join('')}` +
       `<circle cx="12" cy="12" r="7" stroke="none"/><circle cx="12" cy="12" r="2.8" fill="#0c121e" stroke="none" class="hole"/></g>`,
   ),
+  // メダル（跳ねる）：ミッション
+  medal: svg(`<g class="tr"><path d="M7 2h4l2 6H9zM13 2h4l-2 6h-2z" stroke="none" opacity="0.7"/><circle cx="12" cy="15" r="7" stroke="none"/><path d="M12 11l1.2 2.5 2.7.3-2 1.9.5 2.7-2.4-1.3-2.4 1.3.5-2.7-2-1.9 2.7-.3z" fill="#0c121e" stroke="none" class="hole"/></g>`),
   // フィルムのリール（回る）
   reel: svg(
     `<g class="rl"><circle cx="12" cy="12" r="10" stroke="none"/>${[0, 72, 144, 216, 288]

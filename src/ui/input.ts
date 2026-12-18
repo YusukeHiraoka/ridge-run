@@ -10,6 +10,12 @@ export class Input {
   onCheckpoint = () => {};
   /** タッチ端末か（縦画面の案内を出すかどうかに使う） */
   readonly isTouch = 'ontouchstart' in window || matchMedia('(pointer: coarse)').matches;
+  private throttleBtn: HTMLElement | null = null;
+
+  /** カウントダウンのヒント：アクセルのボタンを光らせる */
+  glowThrottle(on: boolean) {
+    this.throttleBtn?.classList.toggle('hint', on);
+  }
 
   constructor() {
     window.addEventListener('keydown', (e) => {
@@ -46,6 +52,8 @@ export class Input {
         display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700;
         touch-action: none; -webkit-tap-highlight-color: transparent; z-index: 5; }
       .tb.on { background: rgba(255,200,90,0.55); border-color: rgba(255,230,160,0.9); }
+      .tb.hint { animation: tb-glow .45s ease-in-out infinite alternate; }
+      @keyframes tb-glow { from { box-shadow: 0 0 6px 2px rgba(255,214,90,0.5); } to { box-shadow: 0 0 26px 10px rgba(255,214,90,0.95); background: rgba(255,200,90,0.5); border-color: #ffe9a8; } }
       .tb.sm { border-radius: 14px; width: 56px; height: 44px; font-size: 13px; }
       /* タイトルなどの画面を開いているあいだは隠す */
       .rr-menuopen .tb { display: none; }
@@ -80,7 +88,7 @@ export class Input {
       });
       for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => set(false));
     };
-    hold(mk('アクセル', `right: calc(22px + ${padR}); bottom: calc(22px + ${padB}); width: 112px; height: 112px;`), 'throttle');
+    hold((this.throttleBtn = mk('アクセル', `right: calc(22px + ${padR}); bottom: calc(22px + ${padB}); width: 112px; height: 112px;`)), 'throttle');
     hold(mk('ブレーキ', `right: calc(148px + ${padR}); bottom: calc(18px + ${padB}); width: 84px; height: 84px; font-size: 13px;`, 'brake'), 'brake');
     hold(mk('◀ 後傾', `left: calc(20px + ${pad}); bottom: calc(22px + ${padB}); width: 92px; height: 92px;`), 'back');
     hold(mk('前傾 ▶', `left: calc(126px + ${pad}); bottom: calc(22px + ${padB}); width: 92px; height: 92px;`), 'fwd');

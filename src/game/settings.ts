@@ -1,9 +1,9 @@
-// プレイヤーが変えられる設定（音量・カメラの揺れ・CPU）。端末に保存して、次に開いたときも使う
+// プレイヤーが変えられる設定（音量・カメラの揺れ・CPU・ヒント）。端末に保存して、次に開いたときも使う
 import type { CpuSetting } from './cpu';
 
 const KEY = 'ridgerun.settings';
 
-const defaults = { volume: 1, shake: 1, cpu: 'off' as CpuSetting };
+const defaults = { volume: 1, shake: 1, cpu: 'off' as CpuSetting, hints: true };
 
 function load(): Partial<typeof defaults> {
   try {

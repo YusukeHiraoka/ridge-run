@@ -1,5 +1,5 @@
 import { T, bikeStat, BIKE_IDS, type BikeId } from './config/tuning';
-import { BIKES, bikeInfo, selectedBike, selectBike } from './data/bikes';
+import { BIKES, selectedBike, selectBike } from './data/bikes';
 import { Game, STEP } from './game/game';
 import { COURSES, selectedCourse, selectCourse } from './data/courses';
 import type { CourseData } from './data/courses/types';
@@ -36,7 +36,11 @@ import { GhostView } from './render/ghost';
 import { makeShareImage, shareImage } from './render/shareImage';
 import { PLAYER_COLORS } from './net/player';
 import { fmtTime } from './game/race';
-import { Autopilot, DEMO_FLIPS } from './game/autopilot';
+import { Autopilot, DEMO_FLIPS, FLIP_RUNS } from './game/autopilot';
+import { progress, saveProgress, resetHints, clearMission, bikeLook } from './game/progress';
+import { TIPS } from './data/missions';
+import { loadBikeBest, type StartKind } from './game/race';
+import type { Obstacle } from './data/courses/types';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d', { alpha: false })!;
@@ -234,6 +238,10 @@ function showTitle() {
       });
     },
     onCredits: showCredits,
+    onMissions: () => {
+      screen = 'other';
+      screens.missions({ onBack: showTitle });
+    },
     onName: () => {
       screen = 'other';
       screens.register({
@@ -297,7 +305,7 @@ function showCpuChoice() {
     onBack: showBikes,
     onGo: async () => {
       const token = ++battleToken;
-      if (settings.cpu !== 'off') screens.notice({ title: 'CPUライダーを読み込み中…', onBack: () => (battleToken++, showCpuChoice()) });
+      if (settings.cpu !== 'off') screens.notice({ title: 'CPUライダーを読み込み中…', tip: tip(), onBack: () => (battleToken++, showCpuChoice()) });
       try {
         await syncCpus();
         if (token === battleToken) startRace();
@@ -331,8 +339,15 @@ function showSettings() {
       race.best = null; // 読み込み済みの自己ベストとゴーストも消す
     },
     onTransfer: () => screens.transfer({ player, onDone: showSettings }),
+    onResetHints,
     onBack: showTitle,
   });
+}
+/** ヒントをもう一度出す：カウントダウンのヒント・フリップの看板・技の看板 */
+function onResetHints() {
+  resetHints();
+  signsSeen.clear();
+  localStorage.removeItem(SIGNS_KEY);
 }
 
 /** レース：コースを選ぶ → バイクセレクト → スタート */
@@ -369,7 +384,7 @@ async function battle(ids: string[], back: () => void) {
     battleToken++;
     back();
   };
-  screens.notice({ title: '相手のゴーストを読み込み中…', onBack: cancel });
+  screens.notice({ title: '相手のゴーストを読み込み中…', tip: tip(), onBack: cancel });
   try {
     const list = await Promise.all(ids.map((id) => fetchRival(course.id, id)));
     if (token !== battleToken) return;
@@ -399,6 +414,8 @@ function showResult(msg?: string) {
     msg,
     vs: rivals.map(({ r }) => ({ name: r.name, color: r.color, time: r.time })),
     place: cpus.length && race.result ? `CPUとのレース：${cpuPlace()}位／${cpus.length + 1}人中` : undefined,
+    next: nextTry(),
+    tip: tip(),
     finishImg: bakeWord('FINISH!', 'hype', 50 * Math.min(2, dpr)),
     course: course.name,
     time: r.time,
@@ -566,7 +583,7 @@ function shareCanvas(kind: 'tall' | 'wide') {
       decor,
       theme: game.terrain.course.theme ?? 'ridge',
       pose: finishPose ?? poseOf(curr),
-      look: bikeInfo(game.bike.id).look,
+      look: bikeLook(game.bike.id),
       course: course.name,
       time: r.time,
       medal: r.medal,
@@ -620,6 +637,8 @@ function restart() {
   ghostView.reset();
   tricks.clear();
   signPopup.clear();
+  flipSignShown.clear();
+  resetRun();
   animals.reset();
   monkey.reset();
   toast.time = 0;
@@ -636,6 +655,8 @@ input.onCheckpoint = () => {
   if (screen || paused) return;
   if (!race.rewind()) return;
   combo = 0; // コンボはここで切れる
+  run.rewinds++;
+  run.streak = 0;
   rider.snap();
   tricks.clear();
   trick('CHECKPOINT', 'gate');
@@ -657,6 +678,7 @@ function showPause() {
   paused = true;
   screen = 'pause';
   screens.pause({
+    tip: tip(),
     canCheckpoint: race.state === 'racing',
     onResume: resume,
     onCheckpoint: () => {
@@ -669,6 +691,7 @@ function showPause() {
     },
     onSettings: () =>
       screens.settings({
+        onResetHints,
         onBack: () => {
           syncCpus().catch(() => showToast('CPUライダーを読み込めませんでした'));
           showPause();
@@ -712,7 +735,7 @@ const markSign = (id: string) => {
 };
 function updateSigns(x: number) {
   // 見えないうちに通り過ぎた看板（チェックポイントから先で再開したときなど）は、読んだことにする
-  for (const o of game.terrain.course.obstacles) if (o.sign && !signsSeen.has(o.id) && x > o.at + 8) markSign(o.id);
+  for (const o of game.terrain.course.obstacles) if (x > o.at + 8 && signOf(o)) markSignOf(o);
 }
 /** 看板が画面の右から見えてきたら、画面の上へ飛ばして読めるようにする（コース上の看板は消える） */
 /**
@@ -733,12 +756,13 @@ function signSlots(hudBottom: number) {
 function popSigns(toScreen: (x: number, y: number) => number[], bikeX: number, ppm: number) {
   if (race.state !== 'racing' || paused || screen) return;
   for (const o of game.terrain.course.obstacles) {
-    if (!o.sign || signsSeen.has(o.id)) continue;
+    const text = signOf(o);
+    if (!text) continue;
     const sx = o.at + 3.5; // コース上の看板の位置（course.ts と同じ）
     const [px, py] = toScreen(sx, game.terrain.heightAt(sx) + 0.3 + 1.65);
     if (px < W * 0.95 && bikeX < sx + 1) {
-      markSign(o.id);
-      signPopup.start(o.sign, px, py, signWidth(o.sign) * ppm);
+      markSignOf(o);
+      signPopup.start(text, px, py, signWidth(text) * ppm);
       break;
     }
   }
@@ -810,6 +834,63 @@ const RANK_COLOR: Record<TrickRank, string> = {
   boost: '#7ff3ff',
   hype: '#ff9a1f',
 };
+// ── ヒント・ミッション ──
+const tipRng = makeRng(Date.now() % 1e9); // TIPS を選ぶだけ（走りには使わない）
+/** TIPS をランダムに1つ（ヒントをオフにしていたら出さない） */
+const tip = () => (settings.hints ? TIPS[Math.floor(tipRng() * TIPS.length)] : undefined);
+/** 今回の走りの記録（リザルトの「次はこれを試そう」とミッションに使う） */
+const run = { start: null as StartKind, boosts: 0, streak: 0, rewinds: 0, crashAt: new Map<number, number>(), lean: 0, steps: 0, qs: 0 };
+function resetRun() {
+  Object.assign(run, { start: null, boosts: 0, streak: 0, rewinds: 0, lean: 0, steps: 0, qs: 0 });
+  run.crashAt.clear();
+}
+/** ミッションの達成（初めてのときだけ MISSION CLEAR! を出す） */
+function mission(id: string) {
+  if (demo) return;
+  const m = clearMission(id);
+  if (!m) return;
+  tricks.show('MISSION CLEAR!', 'gate', 30 * hudScale(), m.name);
+  audio.trick(2);
+}
+/** 流砂ゾーンを止まらずに抜けたか（0：まだ、1：流砂の中、2：止まった） */
+function checkQuicksand(x: number) {
+  const q = course.surfaces.find((s) => s.type === 'quicksand');
+  if (!q || race.state !== 'racing') return;
+  if (x < q.from) run.qs = 0;
+  else if (x <= q.to) {
+    if (run.qs === 0) run.qs = 1;
+    if (game.bike.speed < 2) run.qs = 2;
+  } else if (run.qs === 1) {
+    run.qs = 2;
+    mission('quicksand');
+  }
+}
+/** リザルトで勧めるテクニック（使わなかったものを1つだけ） */
+function nextTry(): string | undefined {
+  if (!settings.hints) return;
+  if (run.start === 'early') return 'アクセルは「2」が出てから。早すぎると空転する';
+  if (Math.max(0, ...run.crashAt.values()) >= 3) return `${input.isTouch ? '⚑ CP ボタン' : 'T キー'}で1つ前のチェックポイントに戻れるよ`;
+  if (!run.start) return 'ロケットスタートで約0.3秒速くなるよ（「2」が出たらアクセル）';
+  const flips = Object.keys(FLIP_RUNS[course.baseId] ?? {});
+  const jump = course.obstacles.find((o) => o.id === flips[flips.length - 1]);
+  if (jump && !run.boosts) return `「${jump.name}」で回って着地するとブースト！`;
+  if (run.steps > 0 && run.lean / run.steps < 0.05) return '登りは前傾、下りは後傾';
+}
+/** フリップのブーストを教える看板（ブーストを決めるまで、走るたびに出す） */
+const FLIP_SIGN = '空中で回って\n着地するとブースト！';
+const flipJumps = new Set(Object.keys(FLIP_RUNS[course.baseId] ?? {}));
+const flipSignShown = new Set<string>();
+/** 障害物の手前の看板の文字：初めての技の看板 → フリップの看板 → なし */
+function signOf(o: Obstacle): string | null {
+  if (o.sign && !signsSeen.has(o.id)) return o.sign;
+  if (settings.hints && !progress.boosted && flipJumps.has(o.id) && !flipSignShown.has(o.id)) return FLIP_SIGN;
+  return null;
+}
+function markSignOf(o: Obstacle) {
+  if (o.sign && !signsSeen.has(o.id)) markSign(o.id);
+  else flipSignShown.add(o.id);
+}
+
 /** 画面の大きさの基準（スマホ横画面の高さ約400pxを1とする） */
 const hudScale = () => H / 400;
 function trick(word: string, rank: TrickRank, sub = '') {
@@ -855,6 +936,13 @@ function handleRaceEvents() {
         break;
       case 'go':
         audio.beep(true);
+        run.start = e.start;
+        if (e.start === 'perfect' || e.start === 'good') {
+          progress.rocket = true; // カウントダウンのヒントはもう出さない
+          saveProgress();
+          mission('start');
+          if (e.start === 'perfect') mission('rocket');
+        }
         // スタートダッシュが決まったら、真ん中の GO! の代わりにその文字を出す（重ならないように）
         if (e.start === 'perfect') {
           tricks.show('ROCKET START!', 'flip', 54 * hudScale(), '', true, 1.4);
@@ -888,7 +976,12 @@ function handleRaceEvents() {
           const win = rivals.every(({ r: rv }) => r.time < rv.time);
           tricks.show(win ? 'WIN!' : 'LOSE...', win ? 'flip' : 'count', 80 * hudScale(), '', true, 2.4);
           audio.trick(win ? 3 : 0);
-        }
+          if (win) mission('rival');
+        } else if (cpus.length && cpuPlace() === 1) mission('cpuwin');
+        if (r.medal === 'gold') mission(`gold-${course.theme ?? 'ridge'}`);
+        if (race.crashes === 0 && run.rewinds === 0) mission('nocp');
+        if (COURSES.every((c) => savedBest(c.id) !== null)) mission('allcourses');
+        if (new Set(COURSES.flatMap((c) => Object.keys(loadBikeBest(c.id)))).size >= BIKE_IDS.length) mission('allbikes');
         break;
       }
     }
@@ -924,6 +1017,11 @@ function handleEvents() {
       case 'air': {
         const j = judgeAir(e);
         if (!j) break;
+        if (race.state === 'racing' && !j.small) {
+          if (Math.round(Math.abs(e.rot) / (Math.PI * 2)) >= 2 && j.rank === 'flip') mission('double');
+          run.streak = e.clean ? run.streak + 1 : 0;
+          if (run.streak >= 3) mission('perfect3');
+        }
         monkey.cheer(); // サルが見ていたら手を叩いて喜ぶ
         if (j.small) {
           // 着地が乱れたフリップ：文字は小さく、得点は半分、コンボは切れたまま
@@ -947,6 +1045,13 @@ function handleEvents() {
         tricks.show(word, 'boost', 40 * hudScale() * (e.half ? 0.6 : e.turns >= 3 ? 1.1 : 0.95), e.perfect ? 'PERFECT +20%' : e.half ? 'HALF' : '');
         audio.boost(Math.min(3, e.turns));
         cam.kickZoom(0.04);
+        if (race.state === 'racing' && !demo) {
+          run.boosts++;
+          progress.boosted = true; // フリップの看板はもう出さない
+          saveProgress();
+          mission((game.lastJump?.rot ?? 1) > 0 ? 'backboost' : 'frontboost');
+          if (run.boosts >= 3) mission('boost3');
+        }
         break;
       }
       case 'gate': {
@@ -978,10 +1083,13 @@ function handleEvents() {
         cam.addTrauma(0.45);
         rider.stagger();
         combo = 0; // 着地に失敗したらコンボが切れる
+        run.streak = 0;
         audio.bottom(3);
         break;
       case 'crash':
         combo = 0;
+        run.streak = 0;
+        if (race.state === 'racing') run.crashAt.set(game.checkpointX(), (run.crashAt.get(game.checkpointX()) ?? 0) + 1);
         if (e.swallow) {
           // 流砂に飲み込まれた：転んだのではないので、すぐチェックポイントから再開
           cam.addTrauma(0.3);
@@ -1030,7 +1138,13 @@ function frame(now: number) {
     while (acc >= STEP) {
       prev.set(curr);
       if (demo) game.step(demo.read(game));
-      else race.step(inp);
+      else {
+        if (race.state === 'racing') {
+          run.steps++;
+          if (inp.lean !== 0) run.lean++;
+        }
+        race.step(inp);
+      }
       snapshot(curr);
       acc -= STEP;
     }
@@ -1050,6 +1164,7 @@ function frame(now: number) {
       }
       if (split) split.age += dt;
       updateSigns(game.bike.chassis.getPosition().x);
+      checkQuicksand(game.bike.chassis.getPosition().x);
     }
     fireworks.update(dt * timeScale());
     checkSlowmo(game.bike.chassis.getPosition().x);
@@ -1139,7 +1254,7 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
   drawProps(ctx, game.terrain, minX, maxX, 'rock');
   drawTerrain(ctx, game.terrain, minX, maxX, bottom, cam.viewY + halfH);
   drawProps(ctx, game.terrain, minX, maxX, 'log');
-  decor.drawTrackside(ctx, minX, maxX, t, pose.cx, signsSeen);
+  decor.drawTrackside(ctx, minX, maxX, t, pose.cx, signOf);
   game.particles.draw(ctx, 0, minX, maxX);
   if (race.best && race.state !== 'countdown' && !demo) ghostView.draw(ctx, race.best.ghost, race.time, paused ? 0 : dt, ppm, race.best.bike);
   else ghostView.visible = false;
@@ -1154,7 +1269,7 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
     else view.visible = false;
   }
   if (game.boost > 0) drawBoostFlame(ctx, pose, game.boost / game.boostTotal, t);
-  drawBike(ctx, pose, joints, game.dirt, bikeInfo(game.bike.id).look);
+  drawBike(ctx, pose, joints, game.dirt, bikeLook(game.bike.id));
   // 流砂に沈んでいるときは、まわりから砂が盛り上がってバイクを飲み込んでいく
   if (game.sink > 0.01) drawSinkSand(ctx, game.terrain, (pose.rx + pose.fx) / 2, game.sink, t);
   drawWater(ctx, game.terrain, minX, maxX, t, true);
@@ -1295,6 +1410,7 @@ function drawHud(dt: number) {
     }
   }
 
+  drawStartHint(s);
   if (toast.time > 0) {
     toast.time -= dt;
     ctx.globalAlpha = Math.min(1, toast.time * 3);
@@ -1333,6 +1449,52 @@ function drawHud(dt: number) {
 
 let rotateHint = 0;
 let wasPortrait = false;
+
+/**
+ * カウントダウンの「2」のあいだ、ロケットスタートを教える（決めるまで毎回）。
+ * スマホ：アクセルのボタンを光らせて、その上に「今アクセル！」。PC：右下に → のキーと「今アクセル！」
+ */
+let glowing = false;
+function drawStartHint(s: number) {
+  const on = settings.hints && !progress.rocket && !demo && !screen && race.state === 'countdown' && Math.ceil(race.countdown) === 2;
+  if (on !== glowing) input.glowThrottle((glowing = on));
+  if (!on) return;
+  const cw = W / dpr,
+    ch = H / dpr;
+  const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 70);
+  ctx.save();
+  ctx.textBaseline = 'middle';
+  ctx.font = `900 ${17 * s}px sans-serif`;
+  let x: number, y: number;
+  if (input.isTouch) {
+    // アクセルのボタン（ui/input.ts：右から22px・下から22px・直径112px）の真上。狭い縦画面ではブレーキの上
+    x = (cw - 78 - safe.r) * dpr;
+    y = (ch - (cw <= 480 ? 250 : 152) - safe.b) * dpr;
+    ctx.textAlign = 'center';
+  } else {
+    // 右下：キーの形の「→」と、その左に文字
+    const kx = W - (safe.r * dpr + 22 * s);
+    y = H - (safe.b * dpr + 26 * s);
+    const kw = 34 * s;
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = '#8592a6';
+    roundRect(kx - kw, y - kw / 2 + 3 * s, kw, kw, 7 * s);
+    ctx.fillStyle = '#ffe58a';
+    roundRect(kx - kw, y - kw / 2, kw, kw, 7 * s);
+    ctx.fillStyle = '#1b2433';
+    ctx.textAlign = 'center';
+    ctx.fillText('→', kx - kw / 2, y);
+    x = kx - kw - 8 * s;
+    ctx.textAlign = 'right';
+  }
+  ctx.globalAlpha = pulse;
+  ctx.lineWidth = 4 * s;
+  ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+  ctx.strokeText('今アクセル！', x, y);
+  ctx.fillStyle = '#ffe066';
+  ctx.fillText('今アクセル！', x, y);
+  ctx.restore();
+}
 
 function roundRect(x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();

@@ -13,6 +13,8 @@ import { COURSES } from '../data/courses';
 import { settings, saveSettings } from '../game/settings';
 import { RACE_CSS, ICONS, armButtons } from './raceStyle';
 import { CPU_SETTINGS, CPU_LABEL, CPU_HINT, type CpuSetting } from '../game/cpu';
+import { MISSIONS } from '../data/missions';
+import { missionDone, bikeColor, setBikeColor, bikeLook } from '../game/progress';
 
 // タイトル・リザルト・記録・ランキング・名前登録・引き継ぎの画面（HTMLで重ねる。文字入力とスクロールのため）
 
@@ -80,6 +82,23 @@ const css = `
   background: linear-gradient(#fff36b, #ff9a1f 55%, #e8202a); -webkit-background-clip: text; background-clip: text; color: transparent;
   -webkit-text-stroke: 1.5px #3a0d0d; transform: skewX(-10deg); filter: drop-shadow(3px 4px 0 #5c0710); }
 .rr-menu { display: flex; flex-direction: column; gap: 8px; align-items: center; margin-top: 8px; }
+.rr-tip { margin-top: 10px; font-size: 12px; font-weight: 700; color: #ffd58a; }
+.rr-next { margin-top: 8px; display: inline-block; padding: 5px 12px; border-radius: 10px; background: rgba(79,149,255,0.22); font-size: 13px; font-weight: 800; }
+.rr-mis { display: grid; grid-template-columns: 26px 1fr auto; gap: 2px 10px; align-items: center; text-align: left; padding: 7px 4px; border-top: 1px solid rgba(255,255,255,0.08); }
+.rr-mis .bd { width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px;
+  background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.35); }
+.rr-mis.ok .bd { background: radial-gradient(circle at 35% 35%, #fff4b0, #f2b81c 60%, #8a5a00); color: #5a3a00; }
+.rr-mis b { font-size: 14px; } .rr-mis .rr-sub { display: block; }
+.rr-mis .rw { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; white-space: nowrap; color: rgba(255,255,255,0.75); }
+.rr-mis:not(.ok) .rw { opacity: 0.55; }
+.rr-sw { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.7); flex: none; }
+.rr-swatches { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin: 6px auto 0; max-width: 300px; }
+.rr-swatches button { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.35); cursor: pointer; touch-action: manipulation; padding: 0;
+  font-size: 10px; color: #fff; line-height: 20px; }
+.rr-swatches button.on { border-color: #fff; box-shadow: 0 0 0 2px #ff8a1f; }
+.rr-swatches button.lock { opacity: 0.35; }
+.rr-badge { margin-left: auto; font-family: inherit; font-size: 12px; font-weight: 900; padding: 2px 7px; border-radius: 8px; background: rgba(0,0,0,0.35); position: relative; z-index: 2; }
+.rr-badge + .chev { margin-left: 6px; }
 .rr-menu .rr-btn { width: min(320px, 82vw); min-height: 44px; font-size: 17px; }
 .rr-slider { display: grid; grid-template-columns: 7em 1fr 3em; gap: 8px; align-items: center; width: min(360px, 90%); margin: 8px auto; text-align: left; font-weight: 700; }
 .rr-slider input { width: 100%; accent-color: #ff8a1f; }
@@ -121,6 +140,9 @@ const MEDAL_BG: Record<Exclude<Medal, null>, string> = {
   bronze: 'radial-gradient(circle at 35% 35%, #ffd7b0, #c9773a 60%, #5e300e)',
 };
 const MEDAL_NAME = { gold: '金', silver: '銀', bronze: '銅' };
+
+/** TIPS の1行（なければ何も出さない） */
+const tipLine = (t?: string) => (t ? `<div class="rr-tip">TIP：${esc(t)}</div>` : '');
 
 const fmtDate = (iso: string) => {
   const d = new Date(iso);
@@ -221,7 +243,7 @@ export class Screens {
   }
 
   // ───────── ポーズ ─────────
-  pause(o: { onResume: () => void; onCheckpoint: () => void; onRestart: () => void; onSettings: () => void; onTitle: () => void; canCheckpoint: boolean }) {
+  pause(o: { onResume: () => void; onCheckpoint: () => void; onRestart: () => void; onSettings: () => void; onTitle: () => void; canCheckpoint: boolean; tip?: string }) {
     const el = this.show(`
       <h2>ポーズ</h2>
       <div class="rr-menu">
@@ -230,7 +252,8 @@ export class Screens {
         <button class="rr-btn" data-a="restart">リスタート（最初から）</button>
         <button class="rr-btn" data-a="settings">設定</button>
         <button class="rr-btn" data-a="title">タイトルに戻る</button>
-      </div>`);
+      </div>
+      ${tipLine(o.tip)}`);
     this.on(el, '[data-a=resume]', o.onResume);
     this.on(el, '[data-a=cp]', o.onCheckpoint);
     this.on(el, '[data-a=settings]', o.onSettings);
@@ -264,10 +287,12 @@ export class Screens {
     onSettings: () => void;
     onCredits: () => void;
     onName: () => void;
+    onMissions: () => void;
   }) {
     const p = o.player;
-    const item = (a: string, en: string, jp: string, icon: string, i: number) =>
-      `<button class="rr-btn rr-mb${i === 0 ? ' big' : ''}" data-a="${a}" style="--i:${i}"><span class="ic">${icon}</span><span class="lb"><b>${en}</b><small>${jp}</small></span><span class="chev">≫</span></button>`;
+    const item = (a: string, en: string, jp: string, icon: string, i: number, badge = '') =>
+      `<button class="rr-btn rr-mb${i === 0 ? ' big' : ''}" data-a="${a}" style="--i:${i}"><span class="ic">${icon}</span><span class="lb"><b>${en}</b><small>${jp}</small></span>${badge ? `<span class="rr-badge">${badge}</span>` : ''}<span class="chev">≫</span></button>`;
+    const cleared = MISSIONS.filter((m) => missionDone(m.id)).length;
     // ゼッケンの番号：プレイヤーIDから決まる2桁（いつも同じ番号）
     const no = p.id ? (parseInt(p.id.replace(/[^0-9a-f]/gi, '').slice(0, 6) || '0', 16) % 98) + 2 : 27;
     // 土ぼこり（ロゴの着地）と手前を舞う土ぼこり。位置は決まった値（乱数を使わない）
@@ -287,9 +312,10 @@ export class Screens {
       <div class="rr-menu rr-tmenu">
         ${item('race', 'RACE', 'レース', ICONS.flag, 0)}
         ${item('rank', 'RANKING', 'ランキング', ICONS.trophy, 1)}
-        ${item('howto', 'HOW TO PLAY', '遊び方・操作方法', ICONS.book, 2)}
-        ${item('settings', 'SETTINGS', '設定', ICONS.gear, 3)}
-        ${item('credits', 'CREDITS', 'クレジット', ICONS.reel, 4)}
+        ${item('missions', 'MISSIONS', 'ミッション', ICONS.medal, 2, `${cleared}/${MISSIONS.length}`)}
+        ${item('howto', 'HOW TO PLAY', '遊び方・操作方法', ICONS.book, 3)}
+        ${item('settings', 'SETTINGS', '設定', ICONS.gear, 4)}
+        ${item('credits', 'CREDITS', 'クレジット', ICONS.reel, 5)}
       </div>
       <button class="rr-plate" data-a="name" style="--pc:${p.name ? PLAYER_COLORS[p.color] : '#5a6a80'}">
         <span class="no">#${p.name ? no : '--'}</span>
@@ -311,6 +337,7 @@ export class Screens {
     this.on(el, '[data-a=settings]', o.onSettings);
     this.on(el, '[data-a=credits]', o.onCredits);
     this.on(el, '[data-a=name]', o.onName);
+    this.on(el, '[data-a=missions]', o.onMissions);
     this.menuKeys(el);
   }
 
@@ -473,6 +500,8 @@ export class Screens {
           <div class="rr-bikename"></div>
           <div class="rr-sub kind"></div>
           <div class="rr-dots"></div>
+          <div class="rr-swatches"></div>
+          <div class="rr-sub colorname"></div>
         </div>
         <div class="rr-bikecol">
           <div class="rr-bars"></div>
@@ -503,11 +532,35 @@ export class Screens {
       el.querySelector('.rr-gb')!.innerHTML = `<span style="background:rgba(60,190,110,0.3)">得意：${esc(b.good)}</span><span style="background:rgba(230,80,60,0.3)">苦手：${esc(b.bad)}</span>`;
       el.querySelector('.best')!.textContent = `このコースでのベスト ${bests[id] !== undefined ? fmtTime(bests[id]) : '--:--.--'}`;
       el.querySelector('.rr-dots')!.innerHTML = BIKE_IDS.map((_, j) => (j === i ? '<b>●</b>' : '●')).join('');
+      showColors();
       go.disabled = !owned;
       go.textContent = owned ? 'このバイクで走る' : 'まだ選べません';
       since = 0;
       o.onShow(id);
     };
+    // カラー：標準＋ミッションでもらえる色（まだのものは鍵つき。押すともらい方を出す）
+    const sw = el.querySelector<HTMLElement>('.rr-swatches')!;
+    const cname = el.querySelector<HTMLElement>('.colorname')!;
+    function showColors(note?: string) {
+      const id = BIKE_IDS[i];
+      const cur = bikeColor(id);
+      sw.innerHTML =
+        `<button data-col="" class="${cur ? '' : 'on'}" style="background:${BIKES[id].look.body}" aria-label="標準"></button>` +
+        MISSIONS.map((m) => {
+          const ok = missionDone(m.id);
+          return `<button data-col="${m.id}" class="${cur === m.id ? 'on' : ''}${ok ? '' : ' lock'}" style="background:${m.color.body}" aria-label="${esc(m.color.name)}">${ok ? '' : '🔒'}</button>`;
+        }).join('');
+      cname.textContent = note ?? `カラー：${cur ? MISSIONS.find((m) => m.id === cur)!.color.name : '標準'}`;
+    }
+    sw.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-col]');
+      if (!b) return;
+      const m = MISSIONS.find((x) => x.id === b.dataset.col);
+      if (m && !missionDone(m.id)) return showColors(`ミッション「${m.name}」をクリアするともらえる`);
+      setBikeColor(BIKE_IDS[i], m ? m.id : null);
+      showColors();
+      o.onShow(BIKE_IDS[i]);
+    });
     show(i);
     this.on(el, '[data-a=prev]', () => show(i - 1));
     this.on(el, '[data-a=next]', () => show(i + 1));
@@ -563,7 +616,7 @@ export class Screens {
       c.ellipse(w / 2, h / 2 + 0.78 * ppm, 1.3 * ppm, 0.08 * ppm, 0, 0, Math.PI * 2);
       c.fill();
       c.setTransform(ppm, 0, 0, -ppm, w / 2, h / 2 + 0.05 * ppm);
-      drawBike(c, pose, rider.update(dt, 0, 0), 0, BIKES[BIKE_IDS[i]].look);
+      drawBike(c, pose, rider.update(dt, 0, 0), 0, bikeLook(BIKE_IDS[i]));
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
@@ -597,7 +650,7 @@ export class Screens {
 
   // ───────── 設定 ─────────
   /** onReset がないとき（ポーズ中）は、記録のリセットを出さない */
-  settings(o: { onReset?: () => void; onTransfer?: () => void; onBack: () => void; done?: boolean }) {
+  settings(o: { onReset?: () => void; onTransfer?: () => void; onResetHints: () => void; onBack: () => void; done?: boolean; hintsDone?: boolean }) {
     const slider = (key: 'volume' | 'shake', label: string) =>
       `<label class="rr-slider">${label}<input type="range" min="0" max="100" step="5" data-k="${key}" value="${Math.round(settings[key] * 100)}"><span>${Math.round(settings[key] * 100)}%</span></label>`;
     const el = this.show(`
@@ -606,6 +659,9 @@ export class Screens {
       ${slider('shake', 'カメラの揺れ')}
       <div class="rr-sub" style="margin-top:8px">CPUライダー</div>
       ${cpuRow()}
+      <div class="rr-sub" style="margin-top:8px">ヒントを表示する</div>
+      <div class="rr-cpu">${[true, false].map((v) => `<button class="rr-btn${settings.hints === v ? ' on' : ''}" data-h="${v ? 1 : 0}">${v ? 'オン' : 'オフ'}</button>`).join('')}</div>
+      ${o.hintsDone ? '<div class="rr-msg ok">ヒントをもう一度出すようにしました</div>' : ''}
       ${
         o.onReset
           ? `<div class="rr-sub" style="margin-top:10px">この端末の記録をリセット：自己ベスト・ゴースト・記録一覧・送信待ちのタイムを消します。<br>プレイヤー名・色・引き継ぎコードと、オンラインのランキングは消えません</div>
@@ -614,6 +670,7 @@ export class Screens {
       }
       <div class="rr-menu">
         <button class="rr-btn main" data-a="back">もどる</button>
+        <button class="rr-btn" data-a="hints">ヒントの表示をリセット</button>
         ${o.onTransfer ? '<button class="rr-btn" data-a="transfer">引き継ぎコード（機種変更のとき）</button>' : ''}
         ${o.onReset ? '<button class="rr-btn" data-a="reset" style="background:#a8323a">この端末の記録をリセット</button>' : ''}
       </div>`);
@@ -626,6 +683,17 @@ export class Screens {
       }),
     );
     cpuRowWire(el);
+    el.querySelectorAll<HTMLButtonElement>('[data-h]').forEach((b) =>
+      b.addEventListener('click', () => {
+        settings.hints = b.dataset.h === '1';
+        saveSettings();
+        el.querySelectorAll('[data-h]').forEach((x) => x.classList.toggle('on', x === b));
+      }),
+    );
+    this.on(el, '[data-a=hints]', () => {
+      o.onResetHints();
+      this.settings({ ...o, done: false, hintsDone: true });
+    });
     this.on(el, '[data-a=back]', o.onBack);
     if (o.onTransfer) this.on(el, '[data-a=transfer]', o.onTransfer);
     const reset = o.onReset;
@@ -634,7 +702,7 @@ export class Screens {
   }
 
   /** 本当に消すか確かめる（元に戻せないので、初期の選択は「やめる」） */
-  private confirmReset(o: { onReset: () => void; onBack: () => void }) {
+  private confirmReset(o: { onReset: () => void; onResetHints: () => void; onBack: () => void }) {
     const el = this.show(`
       <h2>本当にリセットしますか？</h2>
       <div class="rr-sub">この端末の自己ベスト・ゴースト・記録一覧が消えます。元に戻せません</div>
@@ -669,6 +737,8 @@ export class Screens {
     msg?: string; // 最初に出しておく一言
     vs?: { name: string; color: string; time: number }[]; // 勝負した相手
     place?: string; // CPUとのレースの順位
+    next?: string; // 次はこれを試そう（使わなかったテクニックを1つ）
+    tip?: string;
     onRecords: () => void;
     onTitle: () => void;
   }) {
@@ -697,6 +767,7 @@ export class Screens {
               .join('')}</div>`
           : ''
       }
+      ${o.next ? `<div class="rr-next">次はこれを試そう：${esc(o.next)}</div>` : ''}
       <div class="rr-btns">
         <button class="rr-btn main" data-a="retry">もう一度</button>
         <button class="rr-btn" data-a="send" ${online ? '' : 'disabled'}>ランキングに送信</button>
@@ -705,7 +776,8 @@ export class Screens {
         <button class="rr-btn" data-a="rec">記録を見る</button>
         <button class="rr-btn" data-a="title">タイトルへ</button>
       </div>
-      <div class="rr-msg"></div>`);
+      <div class="rr-msg"></div>
+      ${tipLine(o.tip)}`);
     const img = o.finishImg;
     img.style.cssText = 'max-width:80%;height:auto;max-height:64px;margin-top:-6px';
     el.querySelector('.fin')!.appendChild(img);
@@ -872,17 +944,34 @@ export class Screens {
   }
 
   /** お知らせ（読み込み中・失敗）。onRetry があれば「もう一度」 */
-  notice(o: { title: string; text?: string; onBack: () => void; onRetry?: () => void }) {
+  notice(o: { title: string; text?: string; onBack: () => void; onRetry?: () => void; tip?: string }) {
     const el = this.show(`
       <h2>${esc(o.title)}</h2>
       ${o.text ? `<div class="rr-sub">${esc(o.text)}</div>` : ''}
       <div class="rr-menu">
         ${o.onRetry ? '<button class="rr-btn main" data-a="retry">もう一度</button>' : ''}
         <button class="rr-btn" data-a="back">もどる</button>
-      </div>`);
+      </div>
+      ${tipLine(o.tip)}`);
     if (o.onRetry) this.on(el, '[data-a=retry]', o.onRetry);
     this.on(el, '[data-a=back]', o.onBack);
     this.menuKeys(el, o.onBack);
+  }
+
+  // ───────── ミッション ─────────
+  missions(o: { onBack: () => void }) {
+    const done = MISSIONS.filter((m) => missionDone(m.id)).length;
+    const el = this.show(`
+      <h2>ミッション <span class="rr-sub">${done} / ${MISSIONS.length} クリア</span></h2>
+      <div class="rr-sub" style="margin-bottom:4px">クリアすると、バイクの新しいカラーがもらえます（バイクを選ぶ画面で変えられます）</div>
+      <div>${MISSIONS.map((m) => {
+        const ok = missionDone(m.id);
+        return `<div class="rr-mis${ok ? ' ok' : ''}"><span class="bd">${ok ? '★' : ''}</span><div><b>${esc(m.name)}</b><span class="rr-sub">${esc(m.desc)}</span></div><span class="rw"><span class="rr-sw" style="background:${m.color.body}"></span>${esc(m.color.name)}</span></div>`;
+      }).join('')}</div>
+      <div class="rr-menu"><button class="rr-btn main" data-a="back">もどる</button></div>`);
+    this.on(el, '[data-a=back]', o.onBack);
+    this.menuKeys(el, o.onBack);
+    el.querySelector('.rr-panel')!.scrollTop = 0; // もどるボタンに合わせても、一覧は上から見せる
   }
 
   // ───────── 名前と色の登録・変更 ─────────

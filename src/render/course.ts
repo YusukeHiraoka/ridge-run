@@ -4,6 +4,7 @@ import { DesertDecor, drawQuicksandSurface } from './desert';
 import { makeRng } from '../game/rng';
 import type { Terrain } from '../physics/terrain';
 import type { Gate } from '../data/courses/test';
+import type { Obstacle } from '../data/courses/types';
 
 // 大会らしい飾り：観客の土手、のぼり旗、コーステープ、マーカー旗、ゲート、コース員。
 // 配置はシード付き乱数で最初に1回だけ決める。描画は見えている範囲だけ。
@@ -147,13 +148,15 @@ export class CourseDecor {
   }
 
   /** コースの奥側：テープ、マーカー旗、ゲート、コース員（地形の後・バイクの前に描く） */
-  drawTrackside(ctx: CanvasRenderingContext2D, minX: number, maxX: number, time: number, bikeX: number, signsSeen: Set<string>) {
+  /** signOf：障害物の手前の看板に出す文字（出さないなら null） */
+  drawTrackside(ctx: CanvasRenderingContext2D, minX: number, maxX: number, time: number, bikeX: number, signOf: (o: Obstacle) => string | null) {
     if (this.desert) drawQuicksandSurface(ctx, this.terrain, minX, maxX, time);
     ctx.lineCap = 'round';
     for (const o of this.terrain.course.obstacles) {
       if (o.at < minX - 4 || o.at > maxX + 4) continue;
       drawCheckpoint(ctx, o.at, this.terrain.heightAt(o.at) + 0.3, time);
-      if (o.sign && !signsSeen.has(o.id)) drawSign(ctx, o.at + 3.5, this.terrain.heightAt(o.at + 3.5) + 0.3, o.sign);
+      const sign = signOf(o);
+      if (sign) drawSign(ctx, o.at + 3.5, this.terrain.heightAt(o.at + 3.5) + 0.3, sign);
     }
     this.drawTape(ctx, minX, maxX, 0.3, 0.75, time, 0.05);
     for (const m of this.markers) {
