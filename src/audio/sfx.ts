@@ -299,6 +299,37 @@ export class AudioSystem {
     this.tone(t + 0.05, 1480, 0.09, 0.09, 'triangle');
   }
 
+  /** ボタンにカーソルを乗せた・指で触れたときの小さな「カチッ」 */
+  tick() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.burst(t, 0.018, 'highpass', 3800, 0.8, 0.22);
+    this.tone(t, 2400, 0.025, 0.035, 'square');
+  }
+
+  /** ボタンを押したときの、エンジンを短く吹かす音（回転が上がって戻る） */
+  rev() {
+    if (!this.ctx) return;
+    const c = this.ctx;
+    const t = c.currentTime;
+    const o = new OscillatorNode(c, { type: 'sawtooth', frequency: 70 });
+    o.frequency.setValueAtTime(70, t);
+    o.frequency.exponentialRampToValueAtTime(230, t + 0.09);
+    o.frequency.exponentialRampToValueAtTime(95, t + 0.3);
+    const f = new BiquadFilterNode(c, { type: 'lowpass', frequency: 900, Q: 4 });
+    f.frequency.setValueAtTime(600, t);
+    f.frequency.exponentialRampToValueAtTime(2200, t + 0.09);
+    f.frequency.exponentialRampToValueAtTime(500, t + 0.3);
+    const g = new GainNode(c, { gain: 0 });
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.16, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + 0.34);
+    o.connect(f).connect(g).connect(this.sfx);
+    o.start(t);
+    o.stop(t + 0.4);
+    this.burst(t, 0.12, 'bandpass', 1200, 1.5, 0.08);
+  }
+
   /** カウントダウンのピッ（go で高い音） */
   beep(go: boolean) {
     if (!this.ctx) return;

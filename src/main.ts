@@ -1284,7 +1284,7 @@ function roundRect(x: number, y: number, w: number, h: number, r: number) {
   ctx.fill();
 }
 
-screens.onSound = () => audio.ui();
+screens.sfx = { hover: () => audio.tick(), press: (big) => (big ? audio.rev() : audio.ui()) };
 // コースを切り替えて読み込み直したあとは、続きの画面から始める
 const after = sessionStorage.getItem(AFTER);
 sessionStorage.removeItem(AFTER);

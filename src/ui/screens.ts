@@ -11,6 +11,7 @@ import { courseRankingWithMe, overallRankingWithMe, type RankRow } from '../net/
 import { online, NetworkError } from '../net/supabase';
 import { COURSES } from '../data/courses';
 import { settings, saveSettings } from '../game/settings';
+import { RACE_CSS, ICONS, armButtons } from './raceStyle';
 import { CPU_SETTINGS, CPU_LABEL, CPU_HINT, type CpuSetting } from '../game/cpu';
 
 // タイトル・リザルト・記録・ランキング・名前登録・引き継ぎの画面（HTMLで重ねる。文字入力とスクロールのため）
@@ -23,10 +24,6 @@ const css = `
   max-height: 92%; overflow-y: auto; box-shadow: 0 10px 40px rgba(0,0,0,0.4); text-align: center; -webkit-overflow-scrolling: touch; }
 .rr-panel h2 { margin: 2px 0 8px; font-size: 18px; }
 .rr-btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
-.rr-btn { font: inherit; font-weight: 800; font-size: 15px; border: 0; border-radius: 10px; padding: 9px 16px; color: #fff;
-  background: #33465f; cursor: pointer; touch-action: manipulation; }
-.rr-btn.main { background: #ff8a1f; }
-.rr-btn:disabled { opacity: 0.5; }
 .rr-time { font: 800 40px ui-monospace, Menlo, monospace; letter-spacing: 1px; }
 .rr-sub { color: rgba(255,255,255,0.7); font-size: 12px; }
 .rr-msg { min-height: 18px; font-size: 13px; font-weight: 700; margin-top: 6px; }
@@ -38,7 +35,7 @@ const css = `
 .rr-table tr.pick { cursor: pointer; }
 .rr-cpu { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 6px 0; }
 .rr-cpu .rr-btn { padding: 8px 12px; min-width: 0; }
-.rr-cpu .rr-btn.on { background: #2f7bff; color: #fff; box-shadow: 0 0 0 2px #fff inset; }
+.rr-cpu .rr-btn.on { background: linear-gradient(180deg, #4f95ff, #2459c9); color: #fff; box-shadow: 0 0 0 2px #fff inset; }
 .rr-table tr.pick:hover td { background: rgba(255,255,255,0.06); }
 .rr-table tr.sel td { background: rgba(47,123,255,0.35); }
 .rr-vs { display: flex; flex-direction: column; gap: 3px; align-items: center; margin-top: 6px; font-weight: 800; }
@@ -71,7 +68,7 @@ const css = `
 .rr-course.on { border-color: #ff8a1f; }
 .rr-now { display: inline-block; margin-left: 8px; font-size: 11px; font-weight: 800; color: #ff8a1f; }
 .rr-tabs .rr-btn { padding: 6px 12px; font-size: 13px; }
-.rr-tabs .rr-btn.on { background: #2f7bff; }
+.rr-tabs .rr-btn.on { background: linear-gradient(180deg, #4f95ff, #2459c9); }
 .rr-input { font: inherit; font-size: 18px; padding: 8px 10px; border-radius: 8px; border: 2px solid #3d5576; background: #0f1724;
   color: #fff; width: min(320px, 80%); text-align: center; }
 .rr-colors { display: flex; gap: 8px; justify-content: center; margin: 10px 0; }
@@ -83,19 +80,9 @@ const css = `
   background: linear-gradient(#fff36b, #ff9a1f 55%, #e8202a); -webkit-background-clip: text; background-clip: text; color: transparent;
   -webkit-text-stroke: 1.5px #3a0d0d; transform: skewX(-10deg); filter: drop-shadow(3px 4px 0 #5c0710); }
 .rr-menu { display: flex; flex-direction: column; gap: 8px; align-items: center; margin-top: 8px; }
-.rr-menu .rr-btn { width: min(320px, 82vw); min-height: 46px; font-size: 17px; transition: transform 0.12s, box-shadow 0.12s, background 0.12s; }
-.rr-menu .rr-btn:hover, .rr-menu .rr-btn:focus-visible { transform: scale(1.05); box-shadow: 0 0 0 2px #ffd58a, 0 0 18px rgba(255,180,60,0.55); outline: none; }
+.rr-menu .rr-btn { width: min(320px, 82vw); min-height: 44px; font-size: 17px; }
 .rr-slider { display: grid; grid-template-columns: 7em 1fr 3em; gap: 8px; align-items: center; width: min(360px, 90%); margin: 8px auto; text-align: left; font-weight: 700; }
 .rr-slider input { width: 100%; accent-color: #ff8a1f; }
-.rr-ov.rr-titleov { background: radial-gradient(ellipse at 50% 45%, rgba(6,10,18,0.15), rgba(6,10,18,0.62)); }
-.rr-title { display: flex; flex-direction: column; align-items: center; max-height: 100%; overflow-y: auto; padding: 10px 12px; text-align: center; }
-.rr-title .logo canvas { display: block; max-width: min(92vw, 640px); max-height: 24vh; width: auto; height: auto; }
-.rr-title .tag { color: rgba(255,255,255,0.85); font-weight: 700; font-size: 13px; text-shadow: 0 1px 3px #000; margin: -4px 0 4px; }
-.rr-title .rr-menu .rr-btn { background: rgba(28,40,60,0.82); box-shadow: 0 2px 10px rgba(0,0,0,0.35); }
-.rr-title .rr-menu .rr-btn.main { background: #ff8a1f; }
-.rr-who { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 10px; font-weight: 800; text-shadow: 0 1px 3px #000; }
-.rr-who .rr-btn { padding: 5px 12px; font-size: 13px; }
-.rr-ver { position: fixed; right: calc(10px + env(safe-area-inset-right)); bottom: calc(6px + env(safe-area-inset-bottom)); font-size: 11px; color: rgba(255,255,255,0.55); }
 .rr-key { display: inline-block; min-width: 28px; padding: 3px 7px; margin: 0 2px; border-radius: 7px; background: #eef2f7; color: #1b2433; font-weight: 900;
   box-shadow: 0 3px 0 #8592a6; font-size: 14px; }
 .rr-tb { display: inline-flex; align-items: center; justify-content: center; width: 54px; height: 54px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.6);
@@ -105,19 +92,7 @@ const css = `
 .rr-how li { margin: 3px 0; }
 .rr-how .row { display: flex; align-items: center; gap: 10px; margin: 5px 0; }
 .rr-how .row > :first-child { flex: none; min-width: 96px; text-align: center; }
-/* 大きな画面ではメニューも大きく */
-@media (min-height: 640px) and (min-width: 900px) { .rr-title .rr-menu .rr-btn { width: 380px; min-height: 56px; font-size: 20px; } .rr-title .tag { font-size: 15px; } }
-/* 高さの低い横画面：ロゴ（と名前）を左、メニューを右に並べる */
-@media (orientation: landscape) and (max-height: 540px) {
-  .rr-title { display: grid; grid-template-columns: auto auto; column-gap: 32px; align-items: center; justify-content: center; width: 100%; }
-  .rr-title .logo { grid-column: 1; grid-row: 1; align-self: end; }
-  .rr-title .tag { grid-column: 1; grid-row: 2; margin-top: 2px; }
-  .rr-title .rr-who { grid-column: 1; grid-row: 3; align-self: start; }
-  .rr-title .rr-menu { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
-  .rr-title .logo canvas { max-width: 48vw; max-height: 34vh; }
-  .rr-title .rr-menu .rr-btn { width: min(280px, 38vw); }
-}
-@media (max-height: 420px) { .rr-title .logo canvas { max-height: 30vh; } .rr-how { font-size: 13px; line-height: 1.45; } .rr-course { padding: 6px 12px; gap: 1px; font-size: 12px; } .rr-courses { gap: 5px; } }
+@media (max-height: 420px) { .rr-how { font-size: 13px; line-height: 1.45; } .rr-course { padding: 6px 12px; gap: 1px; font-size: 12px; } .rr-courses { gap: 5px; } }
 .rr-ov.rr-credov { background: linear-gradient(rgba(6,10,18,0.5), rgba(6,10,18,0.15) 62%, rgba(6,10,18,0)); align-items: flex-start; touch-action: none; }
 .rr-cred { position: absolute; left: 0; right: 0; top: 0; height: 48%; overflow: hidden; pointer-events: none;
   -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 84%, transparent); mask-image: linear-gradient(transparent, #000 14%, #000 84%, transparent); }
@@ -190,7 +165,9 @@ function cpuRowWire(el: HTMLElement, onChange?: () => void) {
 export class Screens {
   private root: HTMLDivElement | null = null;
   /** ボタンを押したときの音（main で効果音につなぐ） */
-  onSound = () => {};
+  /** 効果音（main が音の仕組みにつなぐ）。hover：乗せた・触れた、press：決定（big：プレートのボタン） */
+  sfx = { hover: () => {}, press: (_big: boolean) => {} };
+  private introShown = false;
   /** 画面が開いている間はゲームを止める・キー操作をゲームに渡さない */
   get open() {
     return this.root !== null;
@@ -198,7 +175,7 @@ export class Screens {
 
   constructor() {
     const st = document.createElement('style');
-    st.textContent = css;
+    st.textContent = css + RACE_CSS;
     document.head.appendChild(st);
   }
 
@@ -212,8 +189,8 @@ export class Screens {
     const ov = document.createElement('div');
     ov.className = kind === 'title' ? 'rr-ov rr-titleov' : 'rr-ov';
     ov.innerHTML = `<div class="${kind === 'title' ? 'rr-title' : 'rr-panel'}">${html}</div>`;
-    // ボタンを押したら決定の音
-    ov.addEventListener('click', (e) => (e.target as HTMLElement).closest('button:not(:disabled)') && this.onSound());
+    // ボタンの押し方（音・押し込み・離したあと少し待ってから決定・ずらして取り消し）
+    armButtons(ov, { hover: () => this.sfx.hover(), press: (big) => this.sfx.press(big) });
     // 画面の中のキー操作はゲームに渡さない
     ov.addEventListener('keydown', (e) => e.stopPropagation());
     document.body.appendChild(ov);
@@ -236,6 +213,7 @@ export class Screens {
         const b = btns();
         const i = b.indexOf(document.activeElement as HTMLButtonElement);
         b[(i + (e.key === 'ArrowDown' ? 1 : b.length - 1)) % b.length]?.focus();
+        this.sfx.hover();
         e.preventDefault();
       }
     });
@@ -288,27 +266,45 @@ export class Screens {
     onName: () => void;
   }) {
     const p = o.player;
+    const item = (a: string, en: string, jp: string, icon: string, i: number) =>
+      `<button class="rr-btn rr-mb${i === 0 ? ' big' : ''}" data-a="${a}" style="--i:${i}"><span class="ic">${icon}</span><span class="lb"><b>${en}</b><small>${jp}</small></span><span class="chev">≫</span></button>`;
+    // ゼッケンの番号：プレイヤーIDから決まる2桁（いつも同じ番号）
+    const no = p.id ? (parseInt(p.id.replace(/[^0-9a-f]/gi, '').slice(0, 6) || '0', 16) % 98) + 2 : 27;
+    // 土ぼこり（ロゴの着地）と手前を舞う土ぼこり。位置は決まった値（乱数を使わない）
+    const puffs = Array.from({ length: 9 }, (_, i) => {
+      const a = (i / 8) * Math.PI;
+      return `<i style="--dx:${Math.round(Math.cos(a) * 150)}px;--dy:${Math.round(-Math.sin(a) * 40 - 10)}px;animation-delay:${0.42 + (i % 3) * 0.04}s"></i>`;
+    }).join('');
+    const floaty = Array.from({ length: 12 }, (_, i) => {
+      const h = (k: number) => ((Math.sin(i * 91.7 + k * 13.1) * 43758.5) % 1 + 1) % 1;
+      const size = 6 + h(1) * 16;
+      return `<i style="left:${(h(2) * 100).toFixed(1)}%;top:${(40 + h(3) * 60).toFixed(1)}%;width:${size.toFixed(0)}px;height:${size.toFixed(0)}px;--dx:${Math.round(40 + h(4) * 120)}px;animation-duration:${(9 + h(5) * 8).toFixed(1)}s;animation-delay:${(-h(6) * 12).toFixed(1)}s"></i>`;
+    }).join('');
     const el = this.show(
       `
-      <div class="logo"></div>
-      <div class="tag">オフロードバイク・タイムアタック</div>
-      <div class="rr-menu">
-        <button class="rr-btn main" data-a="race">レース</button>
-        <button class="rr-btn" data-a="rank">ランキング</button>
-        <button class="rr-btn" data-a="howto">遊び方・操作方法</button>
-        <button class="rr-btn" data-a="settings">設定</button>
-        <button class="rr-btn" data-a="credits">クレジット</button>
+      <div class="rr-tlogo"><div class="logo"></div><div class="rr-tdust">${puffs}</div></div>
+      <div class="rr-tape"><b>OFFROAD TIME ATTACK</b>オフロードバイク・タイムアタック</div>
+      <div class="rr-menu rr-tmenu">
+        ${item('race', 'RACE', 'レース', ICONS.flag, 0)}
+        ${item('rank', 'RANKING', 'ランキング', ICONS.trophy, 1)}
+        ${item('howto', 'HOW TO PLAY', '遊び方・操作方法', ICONS.book, 2)}
+        ${item('settings', 'SETTINGS', '設定', ICONS.gear, 3)}
+        ${item('credits', 'CREDITS', 'クレジット', ICONS.reel, 4)}
       </div>
-      <div class="rr-who">${
-        p.name
-          ? `<span><span class="rr-dot" style="background:${PLAYER_COLORS[p.color]}"></span>${esc(p.name)}${p.provisional ? '（仮）' : ''}</span>`
-          : '<span>プレイヤー名：未登録</span>'
-      }<button class="rr-btn" data-a="name">${p.name ? '名前を変更' : '名前を登録'}</button></div>
-      <div class="rr-ver">v${esc(o.version)}</div>`,
+      <button class="rr-plate" data-a="name" style="--pc:${p.name ? PLAYER_COLORS[p.color] : '#5a6a80'}">
+        <span class="no">#${p.name ? no : '--'}</span>
+        <span class="nm">${p.name ? esc(p.name) + (p.provisional ? '（仮）' : '') : '名前を登録'}</span>
+        <span class="ch">${p.name ? '名前を変更' : 'ランキングに参加'}</span>
+      </button>
+      <div class="rr-ver">v${esc(o.version)}</div>
+      <div class="rr-floaty">${floaty}</div>`,
       'title',
     );
     o.logo.style.cssText = '';
     el.querySelector('.logo')!.appendChild(o.logo);
+    // 登場の演出（ロゴが落ちてきて土ぼこり → メニューが順にすべり込む）は、開いた最初の1回だけ
+    if (!this.introShown) el.classList.add('rr-intro');
+    this.introShown = true;
     this.on(el, '[data-a=race]', o.onRace);
     this.on(el, '[data-a=rank]', o.onRanking);
     this.on(el, '[data-a=howto]', o.onHowto);
@@ -335,6 +331,9 @@ export class Screens {
         ${lib('Supabase', 'Apache License 2.0', 'オンラインランキングのサーバー')}
         <div class="h">フォント</div>
         ${lib('Anton', 'SIL Open Font License 1.1', 'Google Fonts')}
+        ${lib('Barlow Condensed', 'SIL Open Font License 1.1', 'Google Fonts')}
+        ${lib('Dela Gothic One', 'SIL Open Font License 1.1', 'Google Fonts')}
+        ${lib('M PLUS 1p', 'SIL Open Font License 1.1', 'Google Fonts')}
         ${lib('日本語の文字', '端末に入っているフォント（ヒラギノ角ゴシック・Noto Sans JP など）')}
         <div class="h">登場したバイク</div>
         ${BIKE_IDS.map((id) => `<div class="bike" data-b="${id}"></div><div class="n">${esc(BIKES[id].name)}</div><div class="s">${esc(BIKES[id].kind)}</div>`).join('')}
