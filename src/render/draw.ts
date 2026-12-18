@@ -2,7 +2,7 @@ import { FRONT_AXIS, GEO } from '../physics/bike';
 import { BIKES, type BikeLook } from '../data/bikes';
 import type { Terrain } from '../physics/terrain';
 import type { Surface } from '../data/courses/test';
-import { drawRiderFar, drawRiderNear, type RiderJoints } from './rider';
+import { drawRiderFar, drawRiderNear, text, NUM_FONT, type RiderJoints } from './rider';
 import { makeRng } from '../game/rng';
 
 /** 補間済みのバイクの姿勢（描画用） */
@@ -223,8 +223,8 @@ function drawWheel(ctx: CanvasRenderingContext2D, x: number, y: number, ang: num
 // 車体の見た目はバイクごと（src/data/bikes.ts）
 const DEFAULT_LOOK: BikeLook = BIKES.trail.look;
 
-/** バイクとライダー。rider は車体ローカル座標の関節位置、dirt は泥の汚れ (0〜1) */
-export function drawBike(ctx: CanvasRenderingContext2D, p: BikePose, rider: RiderJoints, dirt: number, look: BikeLook = DEFAULT_LOOK) {
+/** バイクとライダー。rider は車体ローカル座標の関節位置、dirt は泥の汚れ (0〜1)、num はゼッケン番号（空なら番号なし） */
+export function drawBike(ctx: CanvasRenderingContext2D, p: BikePose, rider: RiderJoints, dirt: number, look: BikeLook = DEFAULT_LOOK, num = '') {
   const BODY = look.body;
   const dy = look.seatY - 0.45; // シートとリアフェンダーの高さ（モトクロッサーは高い）
   drawWheel(ctx, p.rx, p.ry, p.ra, p.rearSpin);
@@ -273,6 +273,19 @@ export function drawBike(ctx: CanvasRenderingContext2D, p: BikePose, rider: Ride
     line(ctx, v(-0.95, 0.44 + dy * 1.5), v(-0.99, 0.43 + dy * 1.5), 0.05, '#d8332a');
   }
   poly(ctx, [-0.12, 0.36 + dy * 0.5, -0.48, 0.38 + dy, -0.42, 0.24, -0.12, 0.22], BODY);
+  if (num) {
+    // 横のゼッケン（サイドカバーの白い板）
+    const sc = v(-0.29, 0.3 + dy * 0.4);
+    ctx.save();
+    ctx.translate(sc.x, sc.y);
+    ctx.rotate(0.04);
+    ctx.fillStyle = look.plastic;
+    ctx.beginPath();
+    ctx.roundRect(-0.115, -0.055, 0.23, 0.11, 0.025);
+    ctx.fill();
+    ctx.restore();
+    text(ctx, num, sc, 0.04, 0.09, '#1f2c45', `400 9px ${NUM_FONT}`, 0.2);
+  }
   line(ctx, v(0.12, 0.45 + dy * 0.6), v(-0.55, 0.46 + dy), look.tank === 'round' ? 0.095 : 0.075, '#26282c');
   if (look.tank === 'round') {
     // 丸くて大きいタンク（トレール）
@@ -318,7 +331,10 @@ export function drawBike(ctx: CanvasRenderingContext2D, p: BikePose, rider: Ride
     ctx.beginPath();
     ctx.ellipse(0.585, 0.42, 0.045, 0.07, -0.35, 0, Math.PI * 2);
     ctx.fill();
-  } else poly(ctx, [0.5, 0.56, 0.62, 0.48, 0.58, 0.28, 0.47, 0.34], look.plastic); // ゼッケン
+  } else {
+    poly(ctx, [0.5, 0.56, 0.62, 0.48, 0.58, 0.28, 0.47, 0.34], look.plastic); // 前のゼッケン
+    if (num) text(ctx, num, v(0.543, 0.415), -0.14, 0.075, '#1f2c45', `400 7.5px ${NUM_FONT}`, 0.1);
+  }
   line(ctx, H, GEO.bar, 0.04, '#33373d');
   line(ctx, v(GEO.bar.x - 0.04, GEO.bar.y), v(GEO.bar.x + 0.05, GEO.bar.y + 0.01), 0.05, '#222');
   if (look.light) line(ctx, v(GEO.bar.x + 0.02, GEO.bar.y + 0.02), v(GEO.bar.x + 0.12, GEO.bar.y - 0.04), 0.05, look.plastic);
@@ -336,7 +352,7 @@ export function drawBike(ctx: CanvasRenderingContext2D, p: BikePose, rider: Ride
     ctx.globalAlpha = 1;
   }
 
-  drawRiderNear(ctx, rider, dirt, Math.sin(p.ca * 3));
+  drawRiderNear(ctx, rider, dirt, Math.sin(p.ca * 3), num);
   ctx.restore();
 }
 

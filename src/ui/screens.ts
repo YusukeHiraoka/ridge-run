@@ -6,7 +6,7 @@ import { GEO } from '../physics/bike';
 import { drawBike, type BikePose } from '../render/draw';
 import { Rider } from '../render/rider';
 import { loadBikeBest } from '../game/race';
-import { PLAYER_COLORS, registerName, transferCode, applyTransferCode, type Player } from '../net/player';
+import { PLAYER_COLORS, registerName, transferCode, applyTransferCode, savePlayer, validNum, type Player } from '../net/player';
 import { courseRankingWithMe, overallRankingWithMe, type RankRow } from '../net/ranking';
 import { online, NetworkError } from '../net/supabase';
 import { COURSES } from '../data/courses';
@@ -99,6 +99,13 @@ const css = `
 .rr-swatches button.lock { opacity: 0.35; }
 .rr-badge { margin-left: auto; font-family: inherit; font-size: 12px; font-weight: 900; padding: 2px 7px; border-radius: 8px; background: rgba(0,0,0,0.35); position: relative; z-index: 2; }
 .rr-badge + .chev { margin-left: 6px; }
+.rr-no { font-family: "Russo One", "Arial Black", sans-serif; font-size: 10px; margin-left: 4px; color: rgba(255,255,255,0.6); }
+.rr-numrow { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 10px 0 4px; }
+.rr-numplate { width: 92px; height: 74px; border-radius: 22px 22px 10px 10px; background: #f6f6f2; border: 4px solid var(--pc); box-shadow: 0 4px 0 rgba(0,0,0,0.35);
+  display: flex; align-items: center; justify-content: center; color: #1f2c45; font: 400 44px "Russo One", "Arial Black", sans-serif; letter-spacing: -1px; overflow: hidden; }
+.rr-numplate.l3 { font-size: 34px; }
+.rr-numin { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 700; color: rgba(255,255,255,0.75); }
+.rr-numin input { width: 4.2em; font: 400 30px "Russo One", "Arial Black", sans-serif; text-align: center; letter-spacing: 2px; }
 .rr-menu .rr-btn { width: min(320px, 82vw); min-height: 44px; font-size: 17px; }
 .rr-slider { display: grid; grid-template-columns: 7em 1fr 3em; gap: 8px; align-items: center; width: min(360px, 90%); margin: 8px auto; text-align: left; font-weight: 700; }
 .rr-slider input { width: 100%; accent-color: #ff8a1f; }
@@ -293,8 +300,6 @@ export class Screens {
     const item = (a: string, en: string, jp: string, icon: string, i: number, badge = '') =>
       `<button class="rr-btn rr-mb${i === 0 ? ' big' : ''}" data-a="${a}" style="--i:${i}"><span class="ic">${icon}</span><span class="lb"><b>${en}</b><small>${jp}</small></span>${badge ? `<span class="rr-badge">${badge}</span>` : ''}<span class="chev">≫</span></button>`;
     const cleared = MISSIONS.filter((m) => missionDone(m.id)).length;
-    // ゼッケンの番号：プレイヤーIDから決まる2桁（いつも同じ番号）
-    const no = p.id ? (parseInt(p.id.replace(/[^0-9a-f]/gi, '').slice(0, 6) || '0', 16) % 98) + 2 : 27;
     // 土ぼこり（ロゴの着地）と手前を舞う土ぼこり。位置は決まった値（乱数を使わない）
     const puffs = Array.from({ length: 9 }, (_, i) => {
       const a = (i / 8) * Math.PI;
@@ -318,9 +323,9 @@ export class Screens {
         ${item('credits', 'CREDITS', 'クレジット', ICONS.reel, 5)}
       </div>
       <button class="rr-plate" data-a="name" style="--pc:${p.name ? PLAYER_COLORS[p.color] : '#5a6a80'}">
-        <span class="no">#${p.name ? no : '--'}</span>
+        <span class="no">#${esc(p.num)}</span>
         <span class="nm">${p.name ? esc(p.name) + (p.provisional ? '（仮）' : '') : '名前を登録'}</span>
-        <span class="ch">${p.name ? '名前を変更' : 'ランキングに参加'}</span>
+        <span class="ch">${p.name ? '名前・番号を変更' : 'ランキングに参加'}</span>
       </button>
       <div class="rr-ver">v${esc(o.version)}</div>
       <div class="rr-floaty">${floaty}</div>`,
@@ -361,6 +366,7 @@ export class Screens {
         ${lib('Barlow Condensed', 'SIL Open Font License 1.1', 'Google Fonts')}
         ${lib('Dela Gothic One', 'SIL Open Font License 1.1', 'Google Fonts')}
         ${lib('M PLUS 1p', 'SIL Open Font License 1.1', 'Google Fonts')}
+        ${lib('Russo One', 'SIL Open Font License 1.1', 'Google Fonts')}
         ${lib('日本語の文字', '端末に入っているフォント（ヒラギノ角ゴシック・Noto Sans JP など）')}
         <div class="h">登場したバイク</div>
         ${BIKE_IDS.map((id) => `<div class="bike" data-b="${id}"></div><div class="n">${esc(BIKES[id].name)}</div><div class="s">${esc(BIKES[id].kind)}</div>`).join('')}
@@ -486,7 +492,7 @@ export class Screens {
   }
 
   // ───────── バイクセレクト ─────────
-  bikes(o: { course: string; current: BikeId; onShow: (id: BikeId) => void; onPick: (id: BikeId) => void; onBack: () => void }) {
+  bikes(o: { course: string; current: BikeId; num: string; onShow: (id: BikeId) => void; onPick: (id: BikeId) => void; onBack: () => void }) {
     let i = Math.max(0, BIKE_IDS.indexOf(o.current));
     const el = this.show(`
       <h2 style="margin-bottom:2px">バイクを選ぶ</h2>
@@ -616,7 +622,7 @@ export class Screens {
       c.ellipse(w / 2, h / 2 + 0.78 * ppm, 1.3 * ppm, 0.08 * ppm, 0, 0, Math.PI * 2);
       c.fill();
       c.setTransform(ppm, 0, 0, -ppm, w / 2, h / 2 + 0.05 * ppm);
-      drawBike(c, pose, rider.update(dt, 0, 0), 0, bikeLook(BIKE_IDS[i]));
+      drawBike(c, pose, rider.update(dt, 0, 0), 0, bikeLook(BIKE_IDS[i]), o.num);
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
@@ -869,7 +875,7 @@ export class Screens {
       .then(({ rows, me }) => {
         if (this.root !== el) return; // 読み込み中に画面が変わった
         const who = (r: RankRow) =>
-          `<td>${r.rank}</td><td class="n"><span class="rr-dot" style="background:${PLAYER_COLORS[r.color] ?? '#fff'}"></span>${esc(r.name)}</td>`;
+          `<td>${r.rank}</td><td class="n"><span class="rr-dot" style="background:${PLAYER_COLORS[r.color] ?? '#fff'}"></span>${esc(r.name)}${r.num ? `<span class="rr-no">#${esc(r.num)}</span>` : ''}</td>`;
         const mine = (r: RankRow) => (r.player_id === o.player.id ? 'me' : '');
         // コース別：順位・名前・タイム・スコア・バイク・日付
         const courseLine = (r: RankRow) =>
@@ -979,28 +985,55 @@ export class Screens {
     const p = o.player;
     let color = p.color;
     const el = this.show(`
-      <h2>${p.name && !p.provisional ? '名前・色を変える' : 'プレイヤー名の登録'}</h2>
+      <h2>${p.name && !p.provisional ? '名前・色・番号を変える' : 'プレイヤー名の登録'}</h2>
       ${o.note ? `<div style="margin-bottom:6px;font-weight:700;color:#ffd58a">${esc(o.note)}</div>` : ''}
-      <input class="rr-input" maxlength="12" placeholder="名前（1〜12文字）" value="${esc(p.name ?? '')}" />
+      <input class="rr-input nm" maxlength="12" placeholder="名前（1〜12文字）" value="${esc(p.name ?? '')}" />
       <div class="rr-colors">${PLAYER_COLORS.map((c, i) => `<button data-c="${i}" style="background:${c}" class="${i === color ? 'on' : ''}" aria-label="色${i + 1}"></button>`).join('')}</div>
-      <div class="rr-sub">名前はあとから変更できます。ランキングで同じ名前は使えません</div>
+      <div class="rr-numrow">
+        <div class="rr-numplate" style="--pc:${PLAYER_COLORS[color]}"></div>
+        <label class="rr-numin">ゼッケン番号<input class="rr-input num" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" value="${esc(p.num)}" /></label>
+      </div>
+      <div class="rr-sub">名前はあとから変更できます。ランキングで同じ名前は使えません<br>番号は 0〜999（「07」もOK）。ほかの人と同じ番号でも大丈夫</div>
       <div class="rr-btns"><button class="rr-btn main" data-a="ok">${esc(o.okLabel ?? '登録する')}</button><button class="rr-btn" data-a="cancel">やめる</button></div>
       <div class="rr-msg"></div>`);
-    const input = el.querySelector<HTMLInputElement>('input')!;
+    const input = el.querySelector<HTMLInputElement>('input.nm')!;
+    const numIn = el.querySelector<HTMLInputElement>('input.num')!;
+    const plate = el.querySelector<HTMLElement>('.rr-numplate')!;
     const msg = el.querySelector<HTMLElement>('.rr-msg')!;
+    // プレビュー：数字以外は消し、3桁なら少し小さく
+    const showNum = () => {
+      numIn.value = numIn.value.replace(/[^0-9]/g, '').slice(0, 3);
+      plate.textContent = numIn.value || '?';
+      plate.classList.toggle('l3', numIn.value.length >= 3);
+    };
+    numIn.addEventListener('input', showNum);
+    showNum();
     el.querySelectorAll<HTMLButtonElement>('[data-c]').forEach((b) =>
       b.addEventListener('click', () => {
         color = Number(b.dataset.c);
         el.querySelectorAll('[data-c]').forEach((x) => x.classList.toggle('on', x === b));
+        plate.style.setProperty('--pc', PLAYER_COLORS[color]);
       }),
     );
     const ok = el.querySelector<HTMLButtonElement>('[data-a=ok]')!;
     const submit = async () => {
+      const num = numIn.value;
+      if (!validNum(num)) {
+        msg.style.color = '#ff8a8a';
+        msg.textContent = 'ゼッケン番号は 0〜999 の数字にしてください';
+        return;
+      }
+      // 名前をまだ登録していなくて空のまま・オンラインがないとき：番号だけ端末に保存する
+      if (!online || (!p.name && !input.value.trim())) {
+        p.num = num;
+        savePlayer(p);
+        return o.onDone();
+      }
       ok.disabled = true;
       msg.style.color = '#ffd58a';
       msg.textContent = '登録中…';
       try {
-        const err = await registerName(p, input.value, color);
+        const err = await registerName(p, input.value, color, num);
         if (err) {
           msg.style.color = '#ff8a8a';
           msg.textContent = err;
@@ -1012,12 +1045,9 @@ export class Screens {
       ok.disabled = false;
     };
     ok.addEventListener('click', submit);
-    input.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && submit());
+    for (const i of [input, numIn]) i.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && submit());
     this.on(el, '[data-a=cancel]', o.onCancel);
-    if (!online) {
-      ok.disabled = true;
-      msg.textContent = 'オンラインランキングは設定されていません';
-    }
+    if (!online) msg.textContent = 'オンラインランキングは設定されていません（番号だけ保存できます）';
   }
 
   // ───────── 引き継ぎコード ─────────

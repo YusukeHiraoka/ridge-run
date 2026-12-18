@@ -1,7 +1,7 @@
 import { drawBackground, drawBike, drawProps, drawTerrain, drawWater, type BikePose } from './draw';
 import { drawForestBackground } from './forest';
 import { drawDesertBackground } from './desert';
-import { Rider } from './rider';
+import { Rider, NUM_FONT } from './rider';
 import { bakeWord } from './trickText';
 import type { CourseDecor } from './course';
 import type { Terrain } from '../physics/terrain';
@@ -22,6 +22,7 @@ export interface ShareInfo {
   score: number;
   bike: string;
   player: { name: string; color: string } | null;
+  num: string; // ゼッケン番号
 }
 
 const MEDAL: Record<Exclude<Medal, null>, [string, string, string]> = {
@@ -59,7 +60,7 @@ export function makeShareImage(o: ShareInfo, w: number, h: number) {
   drawProps(ctx, o.terrain, minX, maxX, 'rock');
   drawTerrain(ctx, o.terrain, minX, maxX, bottom, viewY + halfH);
   drawProps(ctx, o.terrain, minX, maxX, 'log');
-  drawBike(ctx, o.pose, new Rider().update(0, o.pose.lean, o.pose.squat), 0, o.look);
+  drawBike(ctx, o.pose, new Rider().update(0, o.pose.lean, o.pose.squat), 0, o.look, o.num);
   drawWater(ctx, o.terrain, minX, maxX, 0, true);
   ctx.restore();
 
@@ -121,9 +122,30 @@ export function makeShareImage(o: ShareInfo, w: number, h: number) {
   text(`SCORE ${o.score.toLocaleString()}`, tall ? 48 : 30, '#fff', 400, 'Anton, Impact, "Arial Black", sans-serif');
   y += (tall ? 72 : 42) * k;
   text(o.bike, tall ? 44 : 28, 'rgba(255,255,255,0.9)', 700);
+  // ゼッケン（白い板に番号）と名前
+  y += (tall ? 80 : 50) * k;
+  const fs = (tall ? 52 : 32) * k;
+  const ns = `#${o.num}`;
+  ctx.font = `400 ${fs}px ${NUM_FONT}`;
+  const nw = ctx.measureText(ns).width;
+  ctx.font = `900 ${fs}px ${JP}`;
+  const mw = o.player ? ctx.measureText(o.player.name).width + fs * 0.5 : 0;
+  const x0 = tall ? w / 2 - (nw + fs * 0.4 + mw) / 2 : left;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.roundRect(x0, y - fs * 0.98, nw + fs * 0.4, fs * 1.2, fs * 0.12);
+  ctx.fill();
+  ctx.font = `400 ${fs}px ${NUM_FONT}`;
+  ctx.fillStyle = '#1a0b04';
+  ctx.fillText(ns, x0 + fs * 0.2, y);
   if (o.player) {
-    y += (tall ? 66 : 40) * k;
-    text(o.player.name, tall ? 52 : 32, o.player.color, 900);
+    ctx.font = `900 ${fs}px ${JP}`;
+    ctx.lineWidth = fs * 0.14;
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.strokeText(o.player.name, x0 + nw + fs * 0.9, y);
+    ctx.fillStyle = o.player.color;
+    ctx.fillText(o.player.name, x0 + nw + fs * 0.9, y);
   }
   return cv;
 }

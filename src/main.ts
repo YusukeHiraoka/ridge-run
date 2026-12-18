@@ -95,6 +95,7 @@ let paused = false;
 // ── 画面（タイトル・リザルト・ランキング…） ──
 const screens = new Screens();
 const player = loadPlayer();
+void document.fonts?.load('16px "Russo One"'); // ゼッケンの数字のフォント（キャンバスで使う前に読み込みを始める）
 let screen: 'title' | 'result' | 'bikes' | 'pause' | 'other' | null = null;
 let lastRecord: RunRecord | null = null;
 let lastLocalRank: number | null = null;
@@ -204,6 +205,7 @@ function showBikes() {
   screen = 'bikes';
   screens.bikes({
     course: course.id,
+    num: player.num,
     current: game.bike.id,
     onShow: (id) => {
       revBike = id;
@@ -262,6 +264,7 @@ interface Cpu {
   name: string;
   color: string;
   bike: BikeId;
+  num: string;
   time: number;
   ghost: Float32Array;
   view: GhostView;
@@ -590,6 +593,7 @@ function shareCanvas(kind: 'tall' | 'wide') {
       score: scoreHud.total,
       bike: BIKES[game.bike.id].name,
       player: player.name ? { name: player.name, color: PLAYER_COLORS[player.color] } : null,
+      num: player.num,
     },
     w,
     h,
@@ -1256,20 +1260,21 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
   drawProps(ctx, game.terrain, minX, maxX, 'log');
   decor.drawTrackside(ctx, minX, maxX, t, pose.cx, signOf);
   game.particles.draw(ctx, 0, minX, maxX);
-  if (race.best && race.state !== 'countdown' && !demo) ghostView.draw(ctx, race.best.ghost, race.time, paused ? 0 : dt, ppm, race.best.bike);
+  if (race.best && race.state !== 'countdown' && !demo) ghostView.draw(ctx, race.best.ghost, race.time, paused ? 0 : dt, ppm, race.best.bike, undefined, undefined, player.num);
   else ghostView.visible = false;
   // CPUライダー：うすく、すり抜ける
   for (const c of cpus) {
-    if (race.state !== 'countdown' && !demo) c.view.draw(ctx, c.ghost, race.time, paused ? 0 : dt, ppm, c.bike, `${c.color}88`, 0.4);
+    if (race.state !== 'countdown' && !demo) c.view.draw(ctx, c.ghost, race.time, paused ? 0 : dt, ppm, c.bike, `${c.color}88`, 0.4, c.num);
     else c.view.visible = false;
   }
   // 勝負の相手：その人の色で、記録したときのバイクの見た目
   for (const { r, view } of rivals) {
-    if (race.state !== 'countdown' && !demo) view.draw(ctx, r.ghost, race.time, paused ? 0 : dt, ppm, r.bike, `${r.color}99`, 0.5);
+    if (race.state !== 'countdown' && !demo) view.draw(ctx, r.ghost, race.time, paused ? 0 : dt, ppm, r.bike, `${r.color}99`, 0.5, r.num);
     else view.visible = false;
   }
   if (game.boost > 0) drawBoostFlame(ctx, pose, game.boost / game.boostTotal, t);
-  drawBike(ctx, pose, joints, game.dirt, bikeLook(game.bike.id));
+  // デモ走行（タイトル）でも自分の番号で走る
+  drawBike(ctx, pose, joints, game.dirt, bikeLook(game.bike.id), player.num);
   // 流砂に沈んでいるときは、まわりから砂が盛り上がってバイクを飲み込んでいく
   if (game.sink > 0.01) drawSinkSand(ctx, game.terrain, (pose.rx + pose.fx) / 2, game.sink, t);
   drawWater(ctx, game.terrain, minX, maxX, t, true);
@@ -1303,13 +1308,14 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
   for (const { r, view } of rivals) {
     if (!view.visible) continue;
     const [gx, gy] = toScreen(view.x, view.y + 2.2);
+    const label = r.num ? `#${r.num} ${r.name}` : r.name;
     ctx.font = `800 ${11 * hudScale()}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.lineWidth = 3 * hudScale();
     ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-    ctx.strokeText(r.name, gx, gy);
+    ctx.strokeText(label, gx, gy);
     ctx.fillStyle = r.color;
-    ctx.fillText(r.name, gx, gy);
+    ctx.fillText(label, gx, gy);
   }
   popSigns(toScreen, pose.cx, ppm);
   const hudBottom = !menuOpen() ? drawHud(dt) : 0;

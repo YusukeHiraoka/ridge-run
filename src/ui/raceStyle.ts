@@ -118,7 +118,7 @@ ${both(' .rl', 'animation: rr-spin 1s linear infinite; transform-origin: center;
   box-shadow: 0 3px 0 #1a0b04, 0 6px 14px rgba(0,0,0,0.45); font-family: ${JPB}; font-weight: 900; touch-action: manipulation; outline: none;
   -webkit-tap-highlight-color: transparent; transition: transform .26s ease-out; }
 .rr-intro .rr-plate { animation: rr-fade .4s ease-out 1.1s backwards; }
-.rr-plate .no { font-family: ${EN}; font-weight: 900; font-size: 28px; line-height: 1; padding: 2px 8px; background: #fff; color: #1a0b04; border-radius: 3px; }
+.rr-plate .no { font-family: "Russo One", ${EN}; font-weight: 400; font-size: 26px; line-height: 1; padding: 2px 8px; background: #fff; color: #1a0b04; border-radius: 3px; }
 .rr-plate .nm { font-size: 17px; text-shadow: 0 1px 0 rgba(0,0,0,0.6), 0 0 3px rgba(0,0,0,0.5); max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rr-plate .ch { font-size: 10px; opacity: 0.9; text-shadow: 0 1px 2px rgba(0,0,0,0.7); }
 .rr-plate.hot, .rr-kbd .rr-plate:focus { transform: ${SKEW} scale(1.06); transition: transform .4s ${SPRING}; }

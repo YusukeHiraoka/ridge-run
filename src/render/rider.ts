@@ -245,21 +245,24 @@ function drawArm(ctx: CanvasRenderingContext2D, j: RiderJoints, far: boolean) {
   if (!far) dot(ctx, { x: j.grip.x + 0.02, y: j.grip.y + 0.025 }, 0.025, C.main);
 }
 
-/** 文字を車体ローカル座標に描く（y上向きなので反転して描く） */
-function text(ctx: CanvasRenderingContext2D, s: string, p: V, ang: number, size: number, color: string) {
+/** ゼッケン番号のフォント（太くて角ばった数字。読み込めなければ太字で代用） */
+export const NUM_FONT = '"Russo One", "Arial Black", sans-serif';
+
+/** 文字を車体ローカル座標に描く（y上向きなので反転して描く）。maxW：これより長ければ横に縮める（m） */
+export function text(ctx: CanvasRenderingContext2D, s: string, p: V, ang: number, size: number, color: string, font = `800 ${size * 100}px sans-serif`, maxW?: number) {
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.rotate(ang);
   ctx.scale(0.01, -0.01);
   ctx.fillStyle = color;
-  ctx.font = `800 ${size * 100}px sans-serif`;
+  ctx.font = font;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(s, 0, 0);
+  ctx.fillText(s, 0, 0, maxW === undefined ? undefined : maxW * 100);
   ctx.restore();
 }
 
-function drawTorso(ctx: CanvasRenderingContext2D, j: RiderJoints) {
+function drawTorso(ctx: CanvasRenderingContext2D, j: RiderJoints, num: string) {
   const { hip } = j;
   const ta = j.torsoAngle;
   const u = { x: Math.sin(ta), y: Math.cos(ta) }; // 腰→肩
@@ -319,7 +322,7 @@ function drawTorso(ctx: CanvasRenderingContext2D, j: RiderJoints) {
   ctx.rotate(-ta);
   ctx.fillRect(-0.075, -0.09, 0.15, 0.18);
   ctx.restore();
-  text(ctx, '27', np, -ta, 0.11, C.navy);
+  if (num) text(ctx, num, np, -ta, 0.11, C.navy, `400 ${11}px ${NUM_FONT}`, 0.135);
   ctx.lineCap = 'round';
   ctx.restore();
   // 腰の文字（架空ブランド）
@@ -456,9 +459,9 @@ export function drawRiderFar(ctx: CanvasRenderingContext2D, j: RiderJoints) {
 }
 
 /** 手前の脚・胴・腕・ヘルメット（バイクより手前） */
-export function drawRiderNear(ctx: CanvasRenderingContext2D, j: RiderJoints, dirt: number, shine: number) {
+export function drawRiderNear(ctx: CanvasRenderingContext2D, j: RiderJoints, dirt: number, shine: number, num = '') {
   drawLeg(ctx, j, false);
-  drawTorso(ctx, j);
+  drawTorso(ctx, j, num);
   drawMud(ctx, j, dirt);
   drawArm(ctx, j, false);
   drawHelmet(ctx, j, shine);

@@ -21,10 +21,10 @@ export const CPU_HINT: Record<CpuSetting, string> = {
 };
 
 /** 架空のライダー（3人とも別のバイク） */
-export const CPU_RIDERS: { name: string; color: string; bike: BikeId }[] = [
-  { name: 'コハル', color: '#7ad17a', bike: 'trail' },
-  { name: 'ガンテツ', color: '#5aa0ff', bike: 'enduro' },
-  { name: 'レイジ', color: '#ff6a4d', bike: 'mx' },
+export const CPU_RIDERS: { name: string; color: string; bike: BikeId; num: string }[] = [
+  { name: 'コハル', color: '#7ad17a', bike: 'trail', num: '8' },
+  { name: 'ガンテツ', color: '#5aa0ff', bike: 'enduro', num: '55' },
+  { name: 'レイジ', color: '#ff6a4d', bike: 'mx', num: '1' },
 ];
 /** i 番目のライダーの強さ */
 export const cpuLevelOf = (s: Exclude<CpuSetting, 'off'>, i: number): CpuLevel => (s === 'mix' ? CPU_LEVELS[i] : s);

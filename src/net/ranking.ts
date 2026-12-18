@@ -23,6 +23,21 @@ export interface RankRow {
   created_at: string;
   courses?: number; // 総合だけ
   by_course?: Record<string, { ms: number; bike: string }>; // 総合だけ：コースID ごとのベスト
+  num?: string | null; // ゼッケン番号（番号の SQL を実行する前のサーバーや、まだ送っていない人はなし）
+}
+
+/** 番号の SQL（supabase/2026-12-19_race_number.sql）を実行する前のサーバーには num の列がないので、断られたら番号なしで読み直す */
+let hasNum = true;
+async function selectNum<T>(table: string, cols: string, rest: string): Promise<T[]> {
+  if (hasNum) {
+    try {
+      return await select<T>(table, `select=${cols.replace('#num', 'num')}&${rest}`);
+    } catch (e) {
+      if (e instanceof NetworkError) throw e;
+      hasNum = false;
+    }
+  }
+  return select<T>(table, `select=${cols.replace(',#num', '').replace(',num', '')}&${rest}`);
 }
 
 const PENDING = 'ridgerun.pending';
@@ -120,24 +135,26 @@ export interface Rival {
   bike: string;
   ghost: Float32Array;
   time: number; // その走りのタイム（秒）
+  num?: string; // ゼッケン番号
 }
 
 /** ランキングの人のゴーストを読む。プレイヤーIDとコースIDだけで読める（合言葉や個人の情報は使わない） */
 export async function fetchRival(course: string, playerId: string): Promise<Rival> {
-  type Row = { ghost: string | null; time_ms: number; bike_id: string; players: { name: string; color: number } | null };
-  const rows = await select<Row>('times', `select=ghost,time_ms,bike_id,players(name,color)&course_id=eq.${encodeURIComponent(course)}&player_id=eq.${encodeURIComponent(playerId)}`);
+  type Row = { ghost: string | null; time_ms: number; bike_id: string; players: { name: string; color: number; num?: string | null } | null };
+  const rows = await selectNum<Row>('times', 'ghost,time_ms,bike_id,players(name,color,#num)', `course_id=eq.${encodeURIComponent(course)}&player_id=eq.${encodeURIComponent(playerId)}`);
   const t = rows[0];
   if (!t?.ghost) throw new Error('no_ghost');
-  return { id: playerId, name: t.players?.name ?? '???', color: PLAYER_COLORS[t.players?.color ?? 0] ?? '#fff', bike: t.bike_id, ghost: base64ToGhost(t.ghost), time: t.time_ms / 1000 };
+  const p = t.players;
+  return { id: playerId, name: p?.name ?? '???', color: PLAYER_COLORS[p?.color ?? 0] ?? '#fff', bike: t.bike_id, ghost: base64ToGhost(t.ghost), time: t.time_ms / 1000, num: p?.num ?? undefined };
 }
 
-const COLS = 'rank,player_id,name,color,time_ms,score,bike_id,created_at';
+const COLS = 'rank,player_id,name,color,time_ms,score,bike_id,created_at,num';
 
 export const courseRanking = (course: string, limit = 50) =>
-  select<RankRow>('course_ranking', `select=${COLS}&course_id=eq.${encodeURIComponent(course)}&order=rank.asc&limit=${limit}`);
+  selectNum<RankRow>('course_ranking', COLS, `course_id=eq.${encodeURIComponent(course)}&order=rank.asc&limit=${limit}`);
 
 const myRow = async (course: string, id: string) =>
-  (await select<RankRow>('course_ranking', `select=${COLS}&course_id=eq.${encodeURIComponent(course)}&player_id=eq.${id}`))[0] ?? null;
+  (await selectNum<RankRow>('course_ranking', COLS, `course_id=eq.${encodeURIComponent(course)}&player_id=eq.${id}`))[0] ?? null;
 
 export async function courseRankingWithMe(course: string, id: string) {
   const [rows, me] = await Promise.all([courseRanking(course), myRow(course, id)]);
@@ -145,12 +162,12 @@ export async function courseRankingWithMe(course: string, id: string) {
 }
 
 export async function overallRankingWithMe(id: string, limit = 50) {
-  const cols = 'rank,player_id,name,color,total_ms,score,bike_id,created_at,courses,by_course';
+  const cols = 'rank,player_id,name,color,total_ms,score,bike_id,created_at,courses,by_course,num';
   type Row = Omit<RankRow, 'time_ms'> & { total_ms: number };
   const fix = (r: Row): RankRow => ({ ...r, time_ms: r.total_ms });
   const [rows, me] = await Promise.all([
-    select<Row>('overall_ranking', `select=${cols}&order=rank.asc&limit=${limit}`),
-    select<Row>('overall_ranking', `select=${cols}&player_id=eq.${id}`),
+    selectNum<Row>('overall_ranking', cols, `order=rank.asc&limit=${limit}`),
+    selectNum<Row>('overall_ranking', cols, `player_id=eq.${id}`),
   ]);
   return { rows: rows.map(fix), me: me[0] ? fix(me[0]) : null };
 }
