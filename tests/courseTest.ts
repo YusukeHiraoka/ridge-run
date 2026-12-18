@@ -24,7 +24,7 @@ import { Race, ghostTimeAtX, GHOST_STRIDE, GHOST_EVERY } from '../src/game/race'
 import fs from 'node:fs';
 import path from 'node:path';
 import { CPU_LEVELS, cpuFile, cpuTimeOk, packGhost, unpackGhost, type CpuFile } from '../src/game/cpu';
-import { state, landingSlope, skilledFor, TECH, type Technique } from '../src/game/autopilot';
+import { state, landingSlope, skilledFor, TECH, Autopilot, FLIP_RUNS, type Technique } from '../src/game/autopilot';
 
 const course = process.env.COURSE === 'forest' ? forestCourse : process.env.COURSE === 'desert' ? desertCourse : testCourse;
 
@@ -245,6 +245,52 @@ function compareBikes() {
     ['マメシバで金メダル', rows.find((r) => r.id === 'trail')!.res?.medal === 'gold'],
     ['マメシバが一番クリアしやすい（初心者の走りでクラッシュ×3＋乱れた着地が一番少ない）', easy.every((e) => e.n >= easy.find((q) => q.id === 'trail')!.n)],
     ['最速と最遅の差が8％以内（大きすぎない）', rows.every((r) => r.res && (r.res.time - best) / best <= 0.08)],
+  ];
+  for (const [name, ok] of checks) {
+    if (!ok) failed++;
+    console.log(`- ${name}：${ok ? 'OK' : '**NG**'}`);
+  }
+  compareFlips(rows);
+}
+
+/** フリップを決める走り（上手い人がブーストを狙う）。フリップの数・ブーストの数・乱れた着地も数える */
+function raceFlip(id: BikeId) {
+  const g = new Game(course, id);
+  const race = new Race(g, null);
+  const ap = new Autopilot(course, { flips: FLIP_RUNS[course.baseId] });
+  ap.reset(g);
+  let crashes = 0;
+  let boosts = 0;
+  let rough = 0;
+  for (let i = 0; i < 300 * HZ && race.state !== 'finished'; i++) {
+    race.step(ap.read(g)); // フリップしない走り（raceWith）と同じく、カウントダウン中からアクセルを押す
+    for (const e of g.events) {
+      if (e.type === 'crash') crashes++;
+      if (e.type === 'boost') boosts++;
+      if (e.type === 'air' && e.rough && Math.abs(e.rot) > Math.PI * 1.6) rough++;
+    }
+    g.events.length = 0;
+  }
+  return { res: race.result, crashes, boosts, rough };
+}
+function compareFlips(rows: { id: BikeId; res: { time: number } | null }[]) {
+  const plan = FLIP_RUNS[course.baseId] ?? {};
+  const where = Object.keys(plan).map((k) => `${course.obstacles.find((o) => o.id === k)?.name ?? k}で${plan[k].turns}回転`).join('・');
+  console.log(`\n## 11. フリップのブースト（フリップを決める走りとフリップしない走り。決める場所：${where || 'なし'}）\n`);
+  console.log('| バイク | フリップしない | フリップを決める | 差 | ブースト | 乱れた着地 | クラッシュ |\n|---|---|---|---|---|---|---|');
+  const out = rows.map((r) => {
+    const f = raceFlip(r.id);
+    const a = r.res?.time ?? NaN;
+    const b = f.res?.time ?? NaN;
+    console.log(`| ${BIKE_NAME[r.id]} | ${a.toFixed(2)}秒 | ${f.res ? b.toFixed(2) + '秒' : 'ゴールできない'} | ${(((b - a) / a) * 100).toFixed(1)}% | ${f.boosts}回 | ${f.rough}回 | ${f.crashes}回 |`);
+    return { a, b, ...f };
+  });
+  const gain = out.reduce((s, o) => s + (o.a - o.b) / o.a, 0) / out.length;
+  const checks: [string, boolean][] = [
+    ['フリップを決める走りでも3台ともゴールでき、クラッシュしない', out.every((o) => o.res && o.crashes === 0)],
+    ['フリップでブーストが出る', out.some((o) => o.boosts > 0)],
+    [`3台の平均で、フリップを決める走りのほうが速い（今 ${(gain * 100).toFixed(1)}%）`, gain > 0],
+    ['速くなりすぎない（どのバイクも6%以内）', out.every((o) => (o.a - o.b) / o.a <= 0.06)],
   ];
   for (const [name, ok] of checks) {
     if (!ok) failed++;

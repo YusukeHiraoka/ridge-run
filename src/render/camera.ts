@@ -28,6 +28,9 @@ export class Camera {
   /** 大ジャンプの区間で広げる縦の高さ（0=ふつう）。ゆっくり広がり、ゆっくり戻る */
   private wideH = 0;
   wideTarget = 0;
+  /** フリップのブースト中は 1（少し引く） */
+  boostTarget = 0;
+  private boostK = 0;
 
   snap(x: number, y: number) {
     this.x = x;
@@ -81,6 +84,8 @@ export class Camera {
     base = Math.max(base, 15 / this.aspect); // 縦画面でも横に15mは見せる
     this.wideH += (this.wideTarget - this.wideH) * Math.min(1, dt * (this.wideTarget > this.wideH ? 0.9 : 0.6));
     base = Math.max(base, this.wideH);
+    this.boostK += (this.boostTarget - this.boostK) * Math.min(1, dt * (this.boostTarget > this.boostK ? 4 : 1.2));
+    base *= 1 + T.boostCamZoom * this.boostK;
     this.viewHeight = base * (1 + this.punch * Math.min(1, T.shakeScale * settings.shake));
   }
 }

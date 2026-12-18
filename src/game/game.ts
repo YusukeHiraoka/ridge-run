@@ -14,6 +14,7 @@ const SUBSTEPS = 2;
 export const SWALLOW = '砂に飲み込まれた！';
 
 export type GameEvent =
+  | { type: 'boost'; turns: number; perfect: boolean; time: number }
   | { type: 'land'; strength: 0 | 1 | 2; impact: number; x: number; y: number; surface: Surface }
   | { type: 'clean' }
   | { type: 'bottom'; v: number }
@@ -70,6 +71,11 @@ export class Game {
   sink = 0;
   /** 沈んでいる途中か（音・砂が流れ込む演出に使う） */
   sinking = false;
+  /** フリップのブースト：残り時間・全体の長さ・加速 (m/s²) */
+  boost = 0;
+  boostTotal = 0;
+  boostTurns = 0;
+  private boostAccel = 0;
   rng = makeRng(12345);
   private wheels: WheelState[];
   private emitAcc = 0;
@@ -241,6 +247,7 @@ export class Game {
     this.slip = 0;
     this.sink = 0;
     this.sinking = false;
+    this.boost = 0;
     this.stumbleCooldown = 0;
     this.lastX = x;
     this.air = null;
@@ -269,9 +276,11 @@ export class Game {
     // 2回に分けて進める：着地の一瞬でサスがストロークを突き抜けにくくなる
     let bottom = 0;
     for (let i = 0; i < SUBSTEPS; i++) {
-      if (boostF && bike.rearContacts > 0) {
+      // フリップのブースト：アクセルを押して後輪が地面についているあいだ坂に沿って押す（離せば止められる）。上限の速さを超えたら押さない（きれいな着地の加速と重ねても速くなりすぎない）
+      const flipF = this.boost > 0 && active && input.throttle && bike.speed < T.boostMaxSpeed ? (bike.chassis.getMass() + bike.rear.getMass() + bike.front.getMass()) * this.boostAccel : 0;
+      if ((boostF || flipF) && bike.rearContacts > 0) {
         const s = this.terrain.slopeAt(bike.chassis.getPosition().x);
-        bike.chassis.applyForceToCenter(new Vec2(Math.cos(s) * boostF, Math.sin(s) * boostF));
+        bike.chassis.applyForceToCenter(new Vec2(Math.cos(s) * (boostF + flipF), Math.sin(s) * (boostF + flipF)));
       }
       bike.substep(dt / SUBSTEPS);
       bottom = Math.max(bottom, bike.bottomOut);
@@ -279,6 +288,7 @@ export class Game {
       this.world.step(dt / SUBSTEPS, 8, 3);
     }
     bike.afterStep(dt);
+    if (this.boost > 0) this.boost = active ? Math.max(0, this.boost - dt) : 0;
     this.bottomCooldown -= dt;
     if (bottom > 1.2 && this.bottomCooldown <= 0) {
       this.events.push({ type: 'bottom', v: bottom });
@@ -384,6 +394,16 @@ export class Game {
     const r = this.air!;
     this.air = null;
     if (r.time > 0.25) this.events.push({ type: 'air', time: r.time, height: r.height, dist: r.dist, rot: r.rot, clean: r.clean && !r.rough, strength: r.strength, rough: r.rough });
+    // フリップを決めて乱れずに着地したらブースト（回転数が多いほど強く長く、きれいな着地なら上乗せ）
+    const turns = Math.round(Math.abs(r.rot) / (Math.PI * 2));
+    if (r.time > 0.25 && turns >= 1 && Math.abs(r.rot) / (Math.PI * 2) >= 0.8 && !r.rough && this.crashTimer === 0) {
+      const n = Math.min(3, turns);
+      const perfect = r.clean;
+      this.boostTotal = this.boost = [0, T.boostTime1, T.boostTime2, T.boostTime3][n] * (perfect ? T.boostPerfect : 1);
+      this.boostAccel = T.boostAccel * (1 + (n - 1) * T.boostTurnGain) * (perfect ? T.boostPerfect : 1) * this.bike.st('boost');
+      this.boostTurns = turns;
+      this.events.push({ type: 'boost', turns, perfect, time: this.boost });
+    }
   }
 
   /** 地上でのループアウト（後ろにひっくり返る）と前転 */

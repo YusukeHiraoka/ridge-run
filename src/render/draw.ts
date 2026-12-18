@@ -447,3 +447,54 @@ export function drawProps(ctx: CanvasRenderingContext2D, t: Terrain, minX: numbe
     drawLog(ctx, pos.x, pos.y, m.prop.r, m.body.getAngle() + m.prop.x);
   }
 }
+
+/** フリップのブースト中、マフラーから出る炎（青白い芯＋オレンジの外炎）。k：強さ 0〜1 */
+export function drawBoostFlame(ctx: CanvasRenderingContext2D, p: BikePose, k: number, t: number) {
+  ctx.save();
+  ctx.translate(p.cx, p.cy);
+  ctx.rotate(p.ca);
+  ctx.globalCompositeOperation = 'lighter';
+  const flick = 0.8 + 0.2 * Math.sin(t * 61) + 0.1 * Math.sin(t * 37 + 1);
+  const len = (0.7 + 0.8 * k) * flick;
+  const x0 = -0.8;
+  const y0 = 0.28;
+  const flame = (l: number, w: number, c0: string, c1: string) => {
+    const g = ctx.createLinearGradient(x0, y0, x0 - l, y0);
+    g.addColorStop(0, c0);
+    g.addColorStop(1, c1);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 + w);
+    ctx.quadraticCurveTo(x0 - l * 0.5, y0 + w * 1.3, x0 - l, y0 + Math.sin(t * 43) * w * 0.3);
+    ctx.quadraticCurveTo(x0 - l * 0.5, y0 - w * 1.3, x0, y0 - w);
+    ctx.closePath();
+    ctx.fill();
+  };
+  flame(len, 0.13, 'rgba(255,170,60,0.85)', 'rgba(255,60,20,0)');
+  flame(len * 0.65, 0.075, 'rgba(200,240,255,0.95)', 'rgba(80,160,255,0)');
+  ctx.restore();
+}
+
+/** ブースト中、画面を後ろへ流れるスピード線（画面のピクセルで描く）。k：強さ 0〜1 */
+export function drawSpeedLines(ctx: CanvasRenderingContext2D, W: number, H: number, t: number, k: number) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 16; i++) {
+    // 線ごとに決まった高さ・速さ（乱数は使わず、番号から作る）
+    const h1 = (Math.sin(i * 12.9898) * 43758.5453) % 1;
+    const h2 = (Math.sin(i * 78.233) * 12345.678) % 1;
+    const y = H * (0.12 + 0.76 * Math.abs(h1));
+    const sp = 1.6 + Math.abs(h2) * 1.4;
+    const span = W * 1.4;
+    const x = W * 1.2 - ((t * sp * W + Math.abs(h2) * span) % span);
+    const len = W * (0.08 + 0.1 * Math.abs(h1)) * k;
+    ctx.strokeStyle = `rgba(210,240,255,${0.28 * k})`;
+    ctx.lineWidth = Math.max(1, H * 0.004);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + len, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+}

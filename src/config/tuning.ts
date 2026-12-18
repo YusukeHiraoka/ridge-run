@@ -111,6 +111,16 @@ export const T = {
   scoreFlip: 2000, // 1回転。2回転で2倍、3回転で4倍…
   comboMax: 10, // コンボ倍率の上限
 
+  // ── フリップのブースト（乱れずに着地すると前へ加速） ──
+  boostAccel: 8, // 1回転の加速 (m/s²)
+  boostTurnGain: 0.35, // 1回転ふえるごとの加速の上乗せ（0.35 = 35%）
+  boostTime1: 1.0, // 1回転のブーストの長さ (秒)
+  boostTime2: 1.5, // 2回転 (秒)
+  boostTime3: 2.0, // 3回転以上 (秒)
+  boostPerfect: 1.2, // きれいな着地での上乗せ（加速と長さに掛ける）
+  boostCamZoom: 0.12, // ブースト中にカメラを引く量（0.12 = 12%広く見せる）
+  boostMaxSpeed: 30, // この速さ (m/s) を超えたらブーストで押さない（速くなりすぎないための上限）
+
   // ── 大ジャンプの演出 ──
   slowmoOn: 1, // 大ジャンプの踏み切りでスローモーション（1=オン 0=オフ）
   slowmoScale: 0.35, // スローのときの速さ（1=ふつう）
@@ -197,6 +207,7 @@ export const T = {
   mx_suspHz: 1.05,
   mx_suspDamp: 1.05,
   mx_airSpin: 1.2,
+  mx_boost: 1.0,
   mx_lift: 0.9,
   mx_landTol: 1.0,
   mx_landBoost: 3.5,
@@ -216,6 +227,7 @@ export const T = {
   enduro_suspHz: 0.9,
   enduro_suspDamp: 0.95,
   enduro_airSpin: 0.9,
+  enduro_boost: 1.1,
   enduro_lift: 1.15,
   enduro_landTol: 1.05,
   enduro_landBoost: 0.6,
@@ -235,6 +247,7 @@ export const T = {
   trail_suspHz: 1.0,
   trail_suspDamp: 1.0,
   trail_airSpin: 1.0,
+  trail_boost: 1.2,
   trail_lift: 1.15,
   trail_landTol: 1.3,
   trail_landBoost: 0.7,
@@ -242,7 +255,7 @@ export const T = {
 
 export type BikeId = 'mx' | 'enduro' | 'trail';
 export const BIKE_IDS: BikeId[] = ['mx', 'enduro', 'trail'];
-const BIKE_KEYS = ['power', 'topSpeed', 'lowEnd', 'maxRpm', 'mass', 'gripHard', 'gripMud', 'gripSand', 'gripRock', 'spin', 'spinSoft', 'sink', 'suspHz', 'suspDamp', 'airSpin', 'lift', 'landTol', 'landBoost'] as const;
+const BIKE_KEYS = ['power', 'topSpeed', 'lowEnd', 'maxRpm', 'mass', 'gripHard', 'gripMud', 'gripSand', 'gripRock', 'spin', 'spinSoft', 'sink', 'suspHz', 'suspDamp', 'airSpin', 'lift', 'landTol', 'landBoost', 'boost'] as const;
 export type BikeKey = (typeof BIKE_KEYS)[number];
 /** バイクごとの性能の値（調整パネルで変えた値がその場で効く） */
 export const bikeStat = (id: BikeId, k: BikeKey): number => (T as Record<string, number>)[`${id}_${k}`] ?? 1;
@@ -266,6 +279,7 @@ const BIKE_PANEL: [BikeKey, string, number, number, number][] = [
   ['suspHz', 'サスの硬さ（倍）', 0.6, 1.5, 0.01],
   ['suspDamp', 'サスの減衰（倍）', 0.5, 1.6, 0.01],
   ['airSpin', '空中での回しやすさ（倍）', 0.5, 1.6, 0.01],
+  ['boost', 'フリップのブーストの強さ（倍）', 0.5, 2, 0.01],
   ['lift', '前輪の上げやすさ（倍）', 0.5, 1.6, 0.01],
   ['landTol', '着地の許容範囲（倍）', 0.7, 1.8, 0.01],
   ['landBoost', 'きれいな着地での加速（倍）', 0, 3, 0.05],
@@ -399,6 +413,19 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['endoRecover', 'つんのめりから立て直す力', 0, 600, 10],
       ['flipHold', 'ひっくり返りの判定時間 (秒)', 0, 0.6, 0.02],
       ['respawnDelay', '再開までの秒数', 0.2, 2, 0.05],
+    ],
+  },
+  {
+    name: 'トリック',
+    items: [
+      ['boostAccel', 'ブースト：1回転の加速 (m/s²)', 0, 20, 0.5],
+      ['boostTurnGain', 'ブースト：1回転ふえるごとの上乗せ', 0, 1.5, 0.05],
+      ['boostTime1', 'ブースト：1回転の長さ (秒)', 0, 4, 0.1],
+      ['boostTime2', 'ブースト：2回転の長さ (秒)', 0, 4, 0.1],
+      ['boostTime3', 'ブースト：3回転以上の長さ (秒)', 0, 5, 0.1],
+      ['boostPerfect', 'ブースト：きれいな着地の上乗せ（倍）', 1, 2, 0.05],
+      ['boostMaxSpeed', 'ブースト：押すのをやめる速さ (m/s)', 10, 40, 0.5],
+      ['boostCamZoom', 'ブースト：カメラを引く量', 0, 0.5, 0.01],
     ],
   },
   {

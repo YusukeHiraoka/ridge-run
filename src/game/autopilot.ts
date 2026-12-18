@@ -201,16 +201,28 @@ export class Autopilot {
     if (air && this.flipping && plan) {
       const slope = landingSlope(g, s);
       const turn = Math.round((this.a0 - slope) / (2 * Math.PI)) * 2 * Math.PI + slope + plan.dir * plan.turns * 2 * Math.PI + 0.03;
-      const e = turn - (this.unwrapped + s.w * plan.ant);
+      const e = turn - (this.unwrapped + s.w * plan.ant * g.bike.st('airSpin')); // よく回るバイクほど早めに止めはじめる
       return { throttle: false, brake: false, lean: e > 0.05 ? -1 : e < -0.05 ? 1 : 0 };
     }
     if (!air) this.flipping = false;
     // フリップする障害物へは、決めた速さで近づく
     if (!air && plan && o && !this.flipped.has(o.id)) return { throttle: s.v < plan.speed, brake: s.v > plan.speed + 1.5, lean: 0 };
     const t = TECH[o ? o.id : 'start'] ?? TECH.start;
-    return skilledFor(this.course, g, { ...t, speed: t.speed * (this.opts.speedScale ?? 1) }, o ? o.marks : []);
+    // フリップのブースト中は、次の障害物に近づくまで速さを抑えずにアクセルを開け続ける（前上がりの抑えなどのコツはそのまま）
+    const next = this.course.obstacles.find((q) => q.at > s.x + 12);
+    const roomy = !next || next.at - s.x > 12 + s.v * 1.5; // 次の障害物までにブレーキが間に合う
+    let speed = t.speed * (this.opts.speedScale ?? 1);
+    if (g.boost > 0 && o && this.flipped.has(o.id) && roomy) speed = 99;
+    return skilledFor(this.course, g, { ...t, speed }, o ? o.marks : []);
   }
 }
+
+/** 上手い人がブーストを狙って決めるフリップ（コースの baseId ごと。テストの「フリップを決める走り」とCPUのチャンピオン）。踏み切りへは普段より少し速く入る */
+export const FLIP_RUNS: Record<string, Record<string, FlipPlan>> = {
+  'ridge-trial': { triple: { dir: 1, turns: 1, speed: 16, ant: 0.3 }, bigjump: { dir: 1, turns: 1, speed: 20.5, ant: 0.25 } },
+  'forest-trail': { 'f-gully': { dir: 1, turns: 1, speed: 15, ant: 0.25 } },
+  'desert-rally': { 'd-bigdune': { dir: 1, turns: 1, speed: 20.5, ant: 0.25 } },
+};
 
 /** タイトル・クレジットのデモ走行で決めるフリップ（森のジャンプは短いので回さない） */
 export const DEMO_FLIPS: Record<string, FlipPlan> = {

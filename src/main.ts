@@ -4,7 +4,7 @@ import { Game, STEP } from './game/game';
 import { COURSES, selectedCourse, selectCourse } from './data/courses';
 import type { CourseData } from './data/courses/types';
 import { Camera } from './render/camera';
-import { drawBackground, drawBike, drawProps, drawTerrain, drawWater, type BikePose } from './render/draw';
+import { drawBackground, drawBike, drawBoostFlame, drawProps, drawSpeedLines, drawTerrain, drawWater, type BikePose } from './render/draw';
 import { Rider } from './render/rider';
 import { CourseDecor, signWidth } from './render/course';
 import { Fireworks } from './render/fireworks';
@@ -807,6 +807,7 @@ const RANK_COLOR: Record<TrickRank, string> = {
   big: '#ffc21a',
   perfect: '#ffe066',
   flip: '#ff7ad9',
+  boost: '#7ff3ff',
   hype: '#ff9a1f',
 };
 /** 画面の大きさの基準（スマホ横画面の高さ約400pxを1とする） */
@@ -939,6 +940,14 @@ function handleEvents() {
         if (race.state === 'racing') scoreHud.add(Math.round(scoreAir(e, j.word) * mult * big), bikeScreen[0], bikeScreen[1], dpr, RANK_COLOR[j.rank], mult >= 2 ? ` x${mult}` : '');
         break;
       }
+      case 'boost': {
+        // フリップを決めて着地：回転数でランクアップする BOOST の文字
+        const word = e.turns >= 3 ? 'SUPER BOOST!' : e.turns === 2 ? 'BOOST x2' : 'BOOST!';
+        tricks.show(word, 'boost', 40 * hudScale() * (e.turns >= 3 ? 1.1 : 0.95), e.perfect ? 'PERFECT +20%' : '');
+        audio.boost(Math.min(3, e.turns));
+        cam.kickZoom(0.04);
+        break;
+      }
       case 'gate': {
         const g = game.terrain.course.gates[e.index];
         if (g.kind === 'jump') {
@@ -1059,6 +1068,7 @@ function frame(now: number) {
   const vel = bike.chassis.getLinearVelocity();
   cam.aspect = W / H;
   cam.wideTarget = (bigZone(pose.cx)?.height ?? 0) * T.wideZoom;
+  cam.boostTarget = game.boost > 0 ? 1 : 0; // ブースト中は少し引いてスピード感を出す
   if (running) cam.update(dt, pose.cx, pose.cy, vel.x, vel.y, game.terrain.heightAt(pose.cx + vel.x * 0.4));
 
   // ── 音 ──
@@ -1071,7 +1081,8 @@ function frame(now: number) {
       const rev = k > 0.75 ? (1 - k) / 0.25 : k / 0.75;
       engine.update(T.idleRpm + (bikeStat(revBike, 'maxRpm') * 0.85 - T.idleRpm) * rev, k > 0.6 ? 1 : 0, false, false, true, bikeStat(revBike, 'maxRpm'), b.voice);
     } else
-      engine.update(bike.rpm, bike.throttle, bike.shiftCut > 0 || bike.limiterCut, !bike.grounded, running, bike.maxRpm, BIKES[bike.id].voice);
+      // ブースト中はエンジンが一段高く吹け上がる
+      engine.update(game.boost > 0 ? Math.min(bike.maxRpm * 1.1, bike.rpm * 1.15) : bike.rpm, game.boost > 0 ? 1 : bike.throttle, bike.shiftCut > 0 || bike.limiterCut, !bike.grounded, running, bike.maxRpm, BIKES[bike.id].voice);
     audio.update(game.rearSurface, running ? bike.speed : 0, bike.rearContacts > 0, game.rearInWater, game.slip);
   }
 
@@ -1141,6 +1152,7 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
     if (race.state !== 'countdown' && !demo) view.draw(ctx, r.ghost, race.time, paused ? 0 : dt, ppm, r.bike, `${r.color}99`, 0.5);
     else view.visible = false;
   }
+  if (game.boost > 0) drawBoostFlame(ctx, pose, game.boost / game.boostTotal, t);
   drawBike(ctx, pose, joints, game.dirt, bikeInfo(game.bike.id).look);
   // 流砂に沈んでいるときは、まわりから砂が盛り上がってバイクを飲み込んでいく
   if (game.sink > 0.01) drawSinkSand(ctx, game.terrain, (pose.rx + pose.fx) / 2, game.sink, t);
@@ -1203,12 +1215,14 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
 function drawHud(dt: number) {
   const s = H / 400; // スマホ横画面（高さ約400px）を基準にした文字の大きさ
   const bike = game.bike;
+  if (game.boost > 0 && !demo) drawSpeedLines(ctx, W, H, performance.now() / 1000, Math.min(1, (game.boost / game.boostTotal) * 1.5));
   const hudBottom = drawRaceHud(ctx, W, H, dpr, safe, input.isTouch, {
     time: race.state === 'countdown' ? 0 : race.result?.time ?? race.time,
     best: race.best?.time ?? null,
     medals: course.medals,
     speedKmh: bike.speed * 3.6,
     gear: bike.gear,
+    boost: game.boost > 0 ? game.boost / game.boostTotal : 0,
     split: split && { ...split, total: course.obstacles.length },
   });
   ctx.textAlign = 'center';

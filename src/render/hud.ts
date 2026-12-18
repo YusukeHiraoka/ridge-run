@@ -31,6 +31,8 @@ export interface HudState {
   medals: { gold: number; silver: number; bronze: number };
   speedKmh: number;
   gear: number;
+  /** フリップのブーストの残り（0〜1。0なら出さない） */
+  boost?: number;
   /** 最後に通ったチェックポイントの区間タイム（age：通ってからの秒数） */
   split: { index: number; total: number; time: number; diff: number | null; age: number } | null;
 }
@@ -100,6 +102,19 @@ export function drawRaceHud(ctx: CanvasRenderingContext2D, W: number, H: number,
   ctx.textAlign = 'left';
   ctx.font = `600 ${10 * k}px sans-serif`;
   ctx.fillText(`km/h ${s.gear + 1}速`, sx + sw * 0.52, top + th / 2 + 2);
+  // スピード表示の左：ブーストの残りのゲージ（下から減っていく縦の棒）
+  if (s.boost && s.boost > 0) {
+    const gw = 7 * k;
+    const gh = th - 8 * k;
+    const gx = sx - gw - 5 * k;
+    const gy = top + 4 * k;
+    box(gx - 2 * k, gy - 2 * k, gw + 4 * k, gh + 4 * k, 0.45);
+    const grad = ctx.createLinearGradient(0, gy + gh, 0, gy);
+    grad.addColorStop(0, '#1f8cff');
+    grad.addColorStop(1, '#bff8ff');
+    ctx.fillStyle = grad;
+    ctx.fillRect(gx, gy + gh * (1 - s.boost), gw, gh * s.boost);
+  }
 
   // 右：自己ベストと、まだ間に合うメダル
   const lx = cx + tw / 2 + 8 * k;

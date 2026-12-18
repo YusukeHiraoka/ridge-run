@@ -200,6 +200,15 @@ export class AudioSystem {
     o.stop(t + dur + 0.05);
   }
 
+  /** フリップのブースト：シュッと吹き出す音と、回転数に応じて上がっていく音（level 1〜3） */
+  boost(level: number) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.burst(t, 0.45 + level * 0.15, 'bandpass', 900, 1.2, 0.5, 3200);
+    this.thump(t, 90, 40, 0.25, 0.45);
+    [523, 784, 1047, 1568].slice(0, level + 1).forEach((f, i) => this.tone(t + 0.05 + i * 0.06, f, 0.25, 0.12, 'sawtooth'));
+  }
+
   /** トリックの文字に合わせた音。level 0〜3：高いほど音が増えて華やかになる */
   trick(level: number) {
     if (!this.ctx) return;

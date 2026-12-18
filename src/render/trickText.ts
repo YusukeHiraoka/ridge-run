@@ -4,7 +4,7 @@ import { makeRng } from '../game/rng';
 // 着地・トリックの立体文字。文字の立体部分は出るときに一度だけ別のキャンバスに描いて、毎フレームは画像を動かすだけにする。
 
 /** 言葉のランク（色と豪華さが変わる） */
-export type TrickRank = 'nice' | 'gate' | 'big' | 'perfect' | 'flip' | 'hype' | 'count';
+export type TrickRank = 'nice' | 'gate' | 'big' | 'perfect' | 'flip' | 'hype' | 'count' | 'boost';
 
 interface Style {
   face: string[]; // 表面のグラデーション（上→下）
@@ -22,6 +22,7 @@ const STYLES: Record<TrickRank, Style> = {
   big: { face: ['#fff59a', '#ffc21a', '#ff7a12'], side: '#8a3400', outline: '#2c1000', sparkle: 10, rays: null, level: 1 },
   perfect: { face: ['#fffbe0', '#ffe066', '#e0a100'], side: '#7a4a00', outline: '#2a1700', sparkle: 16, rays: 'rgba(255,226,120,', level: 2 },
   flip: { face: ['#ffd1f4', '#ff5fcf', '#8a3dff'], side: '#3a0f70', outline: '#16052e', sparkle: 22, rays: 'rgba(225,140,255,', level: 3 },
+  boost: { face: ['#ffffff', '#7ff3ff', '#1f8cff'], side: '#0a2f6e', outline: '#03102a', sparkle: 18, rays: 'rgba(120,220,255,', level: 3 },
   hype: { face: ['#fff36b', '#ff9a1f', '#ff3b2a', '#c5121f'], side: '#5c0710', outline: '#200206', sparkle: 26, rays: 'rgba(255,170,60,', level: 3 },
 };
 
