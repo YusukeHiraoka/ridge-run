@@ -1,6 +1,8 @@
 // コースのデータの型（地形は点列・路面区間・水面などのデータだけで表す）
 
-export type Surface = 'hard' | 'mud' | 'water' | 'sand';
+export type Surface = 'hard' | 'mud' | 'water' | 'sand' | 'quicksand';
+/** 砂（流砂も含む） */
+export const isSand = (s: Surface) => s === 'sand' || s === 'quicksand';
 
 /** コースID：元のID＋バージョン（例：ridge-trial-v2）。地形を変えたらバージョンを上げる */
 export const courseId = (baseId: string, version: number) => `${baseId}-v${version}`;

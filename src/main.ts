@@ -30,7 +30,7 @@ import { SignPopup } from './render/signPopup';
 import { AnimalsView } from './render/animals';
 import { MonkeyTarzan } from './render/monkey';
 import { drawForestBackground } from './render/forest';
-import { drawDesertBackground } from './render/desert';
+import { drawDesertBackground, drawSinkSand } from './render/desert';
 import { TrickTexts, bakeWord, rankLevel, type TrickRank } from './render/trickText';
 import { GhostView } from './render/ghost';
 import { makeShareImage, shareImage } from './render/shareImage';
@@ -895,7 +895,13 @@ function handleRaceEvents() {
   race.events.length = 0;
 }
 
+let sinkSoundAt = 0;
 function handleEvents() {
+  // 流砂に沈んでいるあいだ、ズブズブという音（深いほど間隔が短い）
+  if (game.sinking && !demo && performance.now() > sinkSoundAt) {
+    audio.sink(game.sink);
+    sinkSoundAt = performance.now() + 320 - game.sink * 140;
+  }
   for (const e of game.events) {
     switch (e.type) {
       case 'land': {
@@ -965,10 +971,17 @@ function handleEvents() {
         audio.bottom(3);
         break;
       case 'crash':
+        combo = 0;
+        if (e.swallow) {
+          // 流砂に飲み込まれた：転んだのではないので、すぐチェックポイントから再開
+          cam.addTrauma(0.3);
+          audio.sink(1);
+          tricks.show(e.reason, 'count', 46 * hudScale(), 'チェックポイントから再開', true, 1.3);
+          break;
+        }
         cam.addTrauma(0.8);
         audio.crash();
         showToast(`クラッシュ：${e.reason}`, 2);
-        combo = 0;
         break;
     }
   }
@@ -1129,6 +1142,8 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
     else view.visible = false;
   }
   drawBike(ctx, pose, joints, game.dirt, bikeInfo(game.bike.id).look);
+  // 流砂に沈んでいるときは、まわりから砂が盛り上がってバイクを飲み込んでいく
+  if (game.sink > 0.01) drawSinkSand(ctx, game.terrain, (pose.rx + pose.fx) / 2, game.sink, t);
   drawWater(ctx, game.terrain, minX, maxX, t, true);
   game.particles.draw(ctx, 1, minX, maxX);
   decor.drawFront(ctx, minX, maxX, t);

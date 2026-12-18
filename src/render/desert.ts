@@ -300,3 +300,60 @@ function tumbleweed(ctx: CanvasRenderingContext2D, x: number, y: number, r: numb
   ctx.arc(x, y, r * 0.95, 0, Math.PI * 2);
   ctx.stroke();
 }
+
+/** 流砂の表面：少し濃くつやがあり、ゆっくりうねる（地形の上・バイクより奥に描く） */
+export function drawQuicksandSurface(ctx: CanvasRenderingContext2D, t: Terrain, minX: number, maxX: number, time: number) {
+  for (const s of t.course.surfaces) {
+    if (s.type !== 'quicksand' || s.to < minX || s.from > maxX) continue;
+    const x0 = Math.max(s.from, minX - 1);
+    const x1 = Math.min(s.to, maxX + 1);
+    const wave = (x: number) => t.heightAt(x) + 0.03 * Math.sin(x * 2.1 - time * 1.6) + 0.02 * Math.sin(x * 4.7 + time * 1.1);
+    ctx.beginPath();
+    ctx.moveTo(x0, t.heightAt(x0) - 0.35);
+    for (let x = x0; x <= x1; x += 0.25) ctx.lineTo(x, wave(x));
+    ctx.lineTo(x1, t.heightAt(x1) - 0.35);
+    ctx.closePath();
+    ctx.fillStyle = '#b97a42';
+    ctx.fill();
+    // つや：うねりに沿って動く明るい筋
+    ctx.strokeStyle = 'rgba(255,226,170,0.7)';
+    ctx.lineWidth = 0.05;
+    ctx.beginPath();
+    for (let x = x0; x <= x1; x += 0.25) {
+      const k = Math.sin(x * 1.3 - time * 0.9);
+      if (k > 0.55) ctx.lineTo(x, wave(x) - 0.03);
+      else ctx.moveTo(x, wave(x) - 0.03);
+    }
+    ctx.stroke();
+  }
+}
+
+/** 沈んでいくバイクのまわりに盛り上がる砂（バイクより手前に描く）。sink 0〜1 で、タイヤ→車体の下のほうまで埋まる */
+export function drawSinkSand(ctx: CanvasRenderingContext2D, t: Terrain, x: number, sink: number, time: number) {
+  const h = sink * 0.95;
+  const w = 1.6 + sink * 0.6;
+  ctx.beginPath();
+  ctx.moveTo(x - w - 0.6, t.heightAt(x - w - 0.6) - 0.1);
+  for (let k = -w - 0.6; k <= w + 0.6; k += 0.1) {
+    const e = Math.max(0, 1 - Math.abs(k) / (w + 0.6));
+    const bump = h * Math.min(1, e * 1.8) + 0.04 * Math.sin(k * 6 + time * 3) * e;
+    ctx.lineTo(x + k, t.heightAt(x + k) + bump);
+  }
+  ctx.lineTo(x + w + 0.6, t.heightAt(x + w + 0.6) - 0.1);
+  ctx.closePath();
+  const g = ctx.createLinearGradient(0, t.heightAt(x) + h, 0, t.heightAt(x));
+  g.addColorStop(0, '#e9b072');
+  g.addColorStop(1, '#a8682f');
+  ctx.fillStyle = g;
+  ctx.fill();
+  // 流れ込む砂の筋
+  ctx.strokeStyle = 'rgba(120,70,30,0.35)';
+  ctx.lineWidth = 0.03;
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const k = (((i * 0.37 + time * 0.6) % 1) - 0.5) * 2 * w;
+    ctx.moveTo(x + k, t.heightAt(x + k) + h * 0.3);
+    ctx.lineTo(x + k * 0.7, t.heightAt(x + k) + h * 0.75);
+  }
+  ctx.stroke();
+}

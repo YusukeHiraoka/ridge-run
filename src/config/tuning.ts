@@ -133,6 +133,7 @@ export const T = {
   frictionMud: 0.6,
   frictionWater: 0.75,
   dragMud: 55, // 泥の転がり抵抗 (N/(m/s))
+  softDragGrip: 3, // 泥・砂の抵抗がバイクのグリップでどれだけ変わるか（抵抗 × グリップ^-この値）
   dragWater: 18, // 水の抵抗 (N/(m/s)²)
   dragMudPool: 2.4, // 深い泥だまりの抵抗（水の何倍か）
   animalHitSlow: 0.45, // 横切る動物にぶつかったときに残る速さの割合
@@ -142,6 +143,17 @@ export const T = {
   dragSand: 32, // 砂の転がり抵抗 (N/(m/s))。タイヤが沈んで失速する
   spinGripLossSand: 0.6, // 砂で空転したときのグリップ低下（開けすぎると掘って進まない）
   dragSandDig: 100, // 砂で後輪が空転すると、砂を掘って沈む抵抗 (N/(空転の量))
+  // 流砂：遅いと沈んでいき（sink 0→1）、沈むほど進みにくく空転しやすい。1 で飲み込まれてチェックポイントへ
+  frictionQuicksand: 0.42,
+  dragQuicksand: 45, // 流砂の転がり抵抗 (N/(m/s))
+  sinkRate: 0.42, // 止まっているときに沈む速さ（1秒あたり）。速いほど遅く沈む
+  sinkSafeSpeed: 8, // これより速いと沈まない (m/s)
+  sinkRecover: 0.5, // 速く走っているときに浮き上がる速さ（1秒あたり）
+  sinkFrontLift: 0.35, // 前輪が浮いているときの沈む速さの割合（後傾して前輪を浮かせると沈みにくい）
+  sinkSpin: 0.08, // 後輪の空転で掘って沈む速さ（空転の量あたり）
+  sinkDrag: 900, // 沈んだぶんの抵抗 (N、sink=1 のとき)
+  sinkGripLoss: 0.6, // 沈んだぶんの後輪のグリップ低下の割合
+  swallowDelay: 0.5, // 飲み込まれてから再開までの秒数（すぐ再開）
 
   // ── 音 ──
   masterVolume: 0.8,
@@ -166,7 +178,8 @@ export const T = {
   // ── バイクごとの性能（mx＝ジンライ RX450、enduro＝ツチグモ EN300、trail＝マメシバ TR250） ──
   // 倍率は上の共通の値に掛ける。trail（今までのバイク）がおおむね基準（1）
   // power：トルク／topSpeed：最高速（ギア比）／lowEnd：低い回転でのトルクの残り方（0〜1、大きいほど粘る）／maxRpm：最高回転（音の高さ・変速）
-  // mass：重さ／gripHard・gripMud・gripRock：固い土・泥と水・岩や丸太のグリップ／spin：空転でグリップが落ちる量
+  // mass：重さ／gripHard・gripMud・gripSand・gripRock：固い土・泥と水・砂・岩や丸太のグリップ／spin：空転でグリップが落ちる量
+// spinSoft：泥と砂でのさらに空転しやすさ（spin に掛ける）／sink：流砂での沈みやすさ
   // suspHz・suspDamp：サスの硬さ・減衰／airSpin：空中での回しやすさ／lift：前輪の上げやすさ／landTol：着地の許容範囲（大きいほど転びにくい）
 // landBoost：きれいな着地での加速（サスが硬く着地に強いバイクほど、着地から伸びる）
   mx_power: 1.16,
@@ -175,29 +188,35 @@ export const T = {
   mx_maxRpm: 12800,
   mx_mass: 0.94,
   mx_gripHard: 1.05,
-  mx_gripMud: 0.9,
+  mx_gripMud: 0.95,
   mx_gripRock: 0.95,
   mx_spin: 1.3,
+  mx_gripSand: 0.85,
+  mx_spinSoft: 1.6,
+  mx_sink: 1.5,
   mx_suspHz: 1.05,
   mx_suspDamp: 1.05,
   mx_airSpin: 1.2,
   mx_lift: 0.9,
   mx_landTol: 1.0,
-  mx_landBoost: 2.4,
+  mx_landBoost: 3.5,
 
-  enduro_power: 1.04,
-  enduro_topSpeed: 0.97,
+  enduro_power: 1.0,
+  enduro_topSpeed: 0.94,
   enduro_lowEnd: 0.92,
   enduro_maxRpm: 10000,
   enduro_mass: 1.06,
-  enduro_gripHard: 1.03,
-  enduro_gripMud: 1.22,
-  enduro_gripRock: 1.25,
+  enduro_gripHard: 0.98,
+  enduro_gripMud: 1.35,
+  enduro_gripRock: 1.4,
   enduro_spin: 0.55,
+  enduro_gripSand: 0.85,
+  enduro_spinSoft: 1.1,
+  enduro_sink: 0.9,
   enduro_suspHz: 0.9,
   enduro_suspDamp: 0.95,
   enduro_airSpin: 0.9,
-  enduro_lift: 1.0,
+  enduro_lift: 1.15,
   enduro_landTol: 1.05,
   enduro_landBoost: 0.6,
 
@@ -206,21 +225,24 @@ export const T = {
   trail_lowEnd: 0.72,
   trail_maxRpm: 11000,
   trail_mass: 1.0,
-  trail_gripHard: 1.0,
+  trail_gripHard: 0.97,
   trail_gripMud: 1.0,
   trail_gripRock: 1.05,
   trail_spin: 1.0,
+  trail_gripSand: 1.3,
+  trail_spinSoft: 0.45,
+  trail_sink: 0.45,
   trail_suspHz: 1.0,
   trail_suspDamp: 1.0,
   trail_airSpin: 1.0,
   trail_lift: 1.15,
   trail_landTol: 1.3,
-  trail_landBoost: 1.0,
+  trail_landBoost: 0.7,
 };
 
 export type BikeId = 'mx' | 'enduro' | 'trail';
 export const BIKE_IDS: BikeId[] = ['mx', 'enduro', 'trail'];
-const BIKE_KEYS = ['power', 'topSpeed', 'lowEnd', 'maxRpm', 'mass', 'gripHard', 'gripMud', 'gripRock', 'spin', 'suspHz', 'suspDamp', 'airSpin', 'lift', 'landTol', 'landBoost'] as const;
+const BIKE_KEYS = ['power', 'topSpeed', 'lowEnd', 'maxRpm', 'mass', 'gripHard', 'gripMud', 'gripSand', 'gripRock', 'spin', 'spinSoft', 'sink', 'suspHz', 'suspDamp', 'airSpin', 'lift', 'landTol', 'landBoost'] as const;
 export type BikeKey = (typeof BIKE_KEYS)[number];
 /** バイクごとの性能の値（調整パネルで変えた値がその場で効く） */
 export const bikeStat = (id: BikeId, k: BikeKey): number => (T as Record<string, number>)[`${id}_${k}`] ?? 1;
@@ -236,8 +258,11 @@ const BIKE_PANEL: [BikeKey, string, number, number, number][] = [
   ['mass', '重さ（倍）', 0.7, 1.4, 0.01],
   ['gripHard', 'グリップ：固い土（倍）', 0.6, 1.5, 0.01],
   ['gripMud', 'グリップ：泥・水（倍）', 0.5, 1.6, 0.01],
+  ['gripSand', 'グリップ：砂（倍）', 0.5, 1.6, 0.01],
   ['gripRock', 'グリップ：岩・丸太（倍）', 0.5, 1.6, 0.01],
   ['spin', '空転しやすさ（倍）', 0, 3, 0.05],
+  ['spinSoft', '泥・砂での空転しやすさ（倍）', 0, 3, 0.05],
+  ['sink', '流砂での沈みやすさ（倍）', 0, 3, 0.05],
   ['suspHz', 'サスの硬さ（倍）', 0.6, 1.5, 0.01],
   ['suspDamp', 'サスの減衰（倍）', 0.5, 1.6, 0.01],
   ['airSpin', '空中での回しやすさ（倍）', 0.5, 1.6, 0.01],
@@ -421,9 +446,20 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['logSink', '沈む丸太の深さ (m・リロードで反映)', 0, 0.4, 0.01],
       ['frictionWater', '水たまりの摩擦', 0.05, 2, 0.05],
       ['dragMud', '泥の抵抗', 0, 200, 1],
+      ['softDragGrip', '泥・砂の抵抗のバイク差（グリップの何乗で割るか）', 0, 4, 0.1],
       ['frictionSand', '砂の摩擦', 0.05, 2, 0.05],
       ['dragSand', '砂の抵抗', 0, 200, 1],
       ['spinGripLossSand', '砂で空転したときのグリップ低下', 0, 1, 0.05],
+      ['frictionQuicksand', '流砂の摩擦', 0.05, 2, 0.05],
+      ['dragQuicksand', '流砂の抵抗', 0, 200, 1],
+      ['sinkRate', '流砂：止まったときに沈む速さ', 0, 2, 0.02],
+      ['sinkSafeSpeed', '流砂：沈まない速さ (m/s)', 1, 20, 0.5],
+      ['sinkRecover', '流砂：浮き上がる速さ', 0, 2, 0.05],
+      ['sinkFrontLift', '流砂：前輪を浮かせたときの沈む割合', 0, 1, 0.05],
+      ['sinkSpin', '流砂：空転で掘って沈む速さ', 0, 0.5, 0.01],
+      ['sinkDrag', '流砂：沈んだぶんの抵抗 (N)', 0, 3000, 50],
+      ['sinkGripLoss', '流砂：沈んだぶんのグリップ低下', 0, 1, 0.05],
+      ['swallowDelay', '流砂：飲み込まれてから再開まで（秒）', 0.1, 2, 0.1],
       ['dragSandDig', '砂で空転したときに掘って沈む抵抗', 0, 300, 5],
       ['dragWater', '水の抵抗', 0, 80, 1],
       ['dragMudPool', '泥だまりの抵抗（水の何倍）', 1, 6, 0.1],

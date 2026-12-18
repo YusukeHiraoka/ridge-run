@@ -95,6 +95,7 @@ const WITHOUT: Record<string, [string, Partial<Technique>]> = {
   'f-final': ['速さを抑えない（全開）', { speed: 99 }],
   'd-dunes': ['アクセルを加減しない', { gentle: false, speed: 99 }],
   'd-climb': ['アクセルを加減しない', { gentle: false }],
+  'd-quicksand': ['ゆっくり（時速15km）で入る', { speed: 4, minPitch: 0.3 }],
   'd-rocks': ['速さを抑えない（全開）', { speed: 99 }],
   'd-wash': ['前輪を上げない', { wheelie: null }],
   'd-ruins': ['前輪を上げない', { wheelie: null }],
@@ -189,8 +190,8 @@ let failed = 0;
 
 // ───────── 10. バイクの比較（各バイクで正しい操作のタイムアタック） ─────────
 /** このコースで一番速くなるべきバイク（バランスの目標） */
-// 砂漠は砂をつかむグリップと空転しにくさが効くので、ツチグモ（エンデューロ）
-const FASTEST: Record<string, BikeId> = { [testCourse.id]: 'mx', [forestCourse.id]: 'enduro', [desertCourse.id]: 'enduro' };
+// 尾根（ジャンプ・固い路面）はジンライ、森（泥・根・岩）はツチグモ、砂漠（砂・流砂）は空転しにくく沈みにくいマメシバ
+const FASTEST: Record<string, BikeId> = { [testCourse.id]: 'mx', [forestCourse.id]: 'enduro', [desertCourse.id]: 'trail' };
 function raceWith(id: BikeId) {
   const g = new Game(course, id);
   const race = new Race(g, null);
@@ -215,7 +216,7 @@ function raceWith(id: BikeId) {
   return { res: race.result, crashes, stumbles };
 }
 function compareBikes() {
-  console.log(`\n## 10. バイクの比較（正しい操作のタイムアタック。速さの差は数％、得意なバイクが最速、マメシバは金が取れる）\n`);
+  console.log(`\n## 10. バイクの比較（正しい操作のタイムアタック。得意なバイクが最速で、2番目との差は3〜5%くらい。マメシバは金が取れる）\n`);
   console.log('| バイク | タイム | メダル | 最速との差 | クラッシュ | 乱れた着地 |\n|---|---|---|---|---|---|');
   const rows = BIKE_IDS.map((id) => ({ id, ...raceWith(id) }));
   const best = Math.min(...rows.map((r) => r.res?.time ?? Infinity));
@@ -234,10 +235,13 @@ function compareBikes() {
   );
   const want = FASTEST[course.id];
   const fastest = rows.reduce((a, b) => ((b.res?.time ?? Infinity) < (a.res?.time ?? Infinity) ? b : a));
+  const times = rows.map((r) => r.res?.time ?? Infinity).sort((a, b) => a - b);
+  const lead = (times[1] - times[0]) / times[0];
   const checks: [string, boolean][] = [
     ['3台ともゴールできる', rows.every((r) => r.res)],
     [`最速は ${BIKE_NAME[want]}`, fastest.id === want],
-    ['マメシバは最速ではない', fastest.id !== 'trail'],
+    [`最速と2番目の差が2.5〜6%（今 ${(lead * 100).toFixed(1)}%。腕で逆転できる範囲）`, lead >= 0.025 && lead <= 0.06],
+    ['初心者の走りでも3台ともゴールできる', easy.every((e) => e.finished)],
     ['マメシバで金メダル', rows.find((r) => r.id === 'trail')!.res?.medal === 'gold'],
     ['マメシバが一番クリアしやすい（初心者の走りでクラッシュ×3＋乱れた着地が一番少ない）', easy.every((e) => e.n >= easy.find((q) => q.id === 'trail')!.n)],
     ['最速と最遅の差が8％以内（大きすぎない）', rows.every((r) => r.res && (r.res.time - best) / best <= 0.08)],

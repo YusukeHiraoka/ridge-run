@@ -124,6 +124,6 @@ export class Terrain {
   }
 
   friction(s: Surface): number {
-    return s === 'mud' ? T.frictionMud : s === 'water' ? T.frictionWater : s === 'sand' ? T.frictionSand : T.frictionHard;
+    return s === 'mud' ? T.frictionMud : s === 'water' ? T.frictionWater : s === 'sand' ? T.frictionSand : s === 'quicksand' ? T.frictionQuicksand : T.frictionHard;
   }
 }

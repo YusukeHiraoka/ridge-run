@@ -1,6 +1,6 @@
 import { T } from '../config/tuning';
 import { ForestDecor } from './forest';
-import { DesertDecor } from './desert';
+import { DesertDecor, drawQuicksandSurface } from './desert';
 import { makeRng } from '../game/rng';
 import type { Terrain } from '../physics/terrain';
 import type { Gate } from '../data/courses/test';
@@ -148,6 +148,7 @@ export class CourseDecor {
 
   /** コースの奥側：テープ、マーカー旗、ゲート、コース員（地形の後・バイクの前に描く） */
   drawTrackside(ctx: CanvasRenderingContext2D, minX: number, maxX: number, time: number, bikeX: number, signsSeen: Set<string>) {
+    if (this.desert) drawQuicksandSurface(ctx, this.terrain, minX, maxX, time);
     ctx.lineCap = 'round';
     for (const o of this.terrain.course.obstacles) {
       if (o.at < minX - 4 || o.at > maxX + 4) continue;

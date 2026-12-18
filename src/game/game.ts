@@ -5,16 +5,20 @@ import { Terrain } from '../physics/terrain';
 import { Particles, P, C } from '../render/particles';
 import { makeRng } from './rng';
 import type { CourseData, Surface } from '../data/courses/test';
+import { isSand } from '../data/courses/types';
 
 export const STEP = 1 / 60;
 const SUBSTEPS = 2;
+
+/** 流砂に飲み込まれたときの理由（表示にも使う） */
+export const SWALLOW = '砂に飲み込まれた！';
 
 export type GameEvent =
   | { type: 'land'; strength: 0 | 1 | 2; impact: number; x: number; y: number; surface: Surface }
   | { type: 'clean' }
   | { type: 'bottom'; v: number }
   | { type: 'splash'; s: number }
-  | { type: 'crash'; reason: string }
+  | { type: 'crash'; reason: string; swallow?: boolean } // swallow：流砂に飲み込まれた（転んだのではない）
   | { type: 'gate'; index: number }
   | { type: 'checkpoint'; index: number }
   /** 転ばないが乱れた着地（大きく減速してよろける） */
@@ -62,6 +66,10 @@ export class Game {
   events: GameEvent[] = [];
   time = 0;
   crashTimer = 0;
+  /** 流砂に沈んでいる深さ（0〜1。1で飲み込まれる） */
+  sink = 0;
+  /** 沈んでいる途中か（音・砂が流れ込む演出に使う） */
+  sinking = false;
   rng = makeRng(12345);
   private wheels: WheelState[];
   private emitAcc = 0;
@@ -124,10 +132,16 @@ export class Game {
       // 岩・丸太（地面以外の丸い当たり判定）か、地面の路面か。グリップはバイクごとに違う
       const ground = c.getFixtureA().getUserData() === 'terrain' ? c.getFixtureA() : c.getFixtureB();
       const prop = ground.getShape().getType() === 'circle';
-      const grip = prop ? bike.st('gripRock') : surface === 'hard' ? bike.st('gripHard') : bike.st('gripMud');
+      const grip = prop ? bike.st('gripRock') : surface === 'hard' ? bike.st('gripHard') : isSand(surface) ? bike.st('gripSand') : bike.st('gripMud');
       let f = this.terrain.friction(surface) * T.tireGrip * grip;
-      // 後輪が空転しているとグリップが落ちる（開けすぎると泥の登りで進まない）。空転しやすさもバイクごと
-      if (t === 'rear') f *= 1 - Math.min(1, Math.min(1, Math.max(0, (this.slip - 1.5) / 4)) * (surface === 'mud' ? T.spinGripLossMud : surface === 'sand' ? T.spinGripLossSand : T.spinGripLoss) * bike.st('spin'));
+      // 後輪が空転しているとグリップが落ちる（開けすぎると泥の登り・砂で進まない）。空転しやすさもバイクごと（泥と砂では spinSoft も掛ける）
+      if (t === 'rear') {
+        const soft = !prop && (surface === 'mud' || isSand(surface));
+        const loss = surface === 'mud' ? T.spinGripLossMud : isSand(surface) ? T.spinGripLossSand : T.spinGripLoss;
+        f *= 1 - Math.min(1, Math.min(1, Math.max(0, (this.slip - 1.5) / 4)) * loss * bike.st('spin') * (soft ? bike.st('spinSoft') : 1));
+        // 流砂に沈んだぶん、後輪が砂をつかめない
+        if (surface === 'quicksand') f *= 1 - this.sink * T.sinkGripLoss;
+      }
       // 早すぎたスタート：後輪がほとんど地面をつかまず、空転してもたつく
       if (t === 'rear' && this.startSpin > 0) f *= 0.04;
       c.setFriction(f);
@@ -225,6 +239,8 @@ export class Game {
     this.flipHold = 0;
     this.climbTime = 9;
     this.slip = 0;
+    this.sink = 0;
+    this.sinking = false;
     this.stumbleCooldown = 0;
     this.lastX = x;
     this.air = null;
@@ -270,6 +286,7 @@ export class Game {
     }
 
     this.detectLandings();
+    this.updateSink(dt);
     this.updateCrossings(dt);
     this.trackAir();
     this.detectFlip();
@@ -280,8 +297,9 @@ export class Game {
 
     // クラッシュ → 少し間をおいて、直前のチェックポイントから再開
     if (this.crashRequested && active) {
-      this.crashTimer = T.respawnDelay;
-      this.events.push({ type: 'crash', reason: this.crashRequested });
+      const swallow = this.crashRequested === SWALLOW;
+      this.crashTimer = swallow ? T.swallowDelay : T.respawnDelay;
+      this.events.push({ type: 'crash', reason: this.crashRequested, swallow });
       this.air = null;
     }
     this.crashRequested = null;
@@ -289,6 +307,42 @@ export class Game {
       this.crashTimer -= dt;
       if (this.crashTimer <= 0) this.respawn(this.checkpointX());
     }
+  }
+
+  /**
+   * 流砂：ゆっくり走ったり止まったりすると沈んでいく。速く走っていれば浮き上がる。
+   * 前輪を浮かせていると沈みにくく、後輪を空転させると掘って沈む。沈みやすさはバイクごと（sink）
+   */
+  private updateSink(dt: number) {
+    const b = this.bike;
+    const inQ = (body: Body, grounded: boolean) => grounded && this.terrain.surfaceAt(body.getPosition().x) === 'quicksand';
+    const rearIn = inQ(b.rear, b.rearContacts > 0);
+    const frontIn = inQ(b.front, b.frontContacts > 0);
+    const wasSink = this.sink;
+    if (!rearIn && !frontIn) {
+      // 流砂の外（空中も）：すぐに浮き上がる
+      this.sink = Math.max(0, this.sink - dt * T.sinkRecover * 2);
+    } else {
+      const slow = Math.max(0, 1 - b.speed / T.sinkSafeSpeed); // 0（十分速い）〜1（止まっている）
+      // 沈まない速さより遅ければ沈み、速ければ浮き上がる。空転は速さによらず掘って沈む
+      let rate = slow > 0 ? T.sinkRate * slow * (frontIn ? 1 : T.sinkFrontLift) : -T.sinkRecover;
+      rate += T.sinkSpin * Math.max(0, this.slip - 1.5);
+      if (rate > 0) rate *= b.st('sink');
+      this.sink = Math.min(1, Math.max(0, this.sink + rate * dt));
+    }
+    this.sinking = this.sink > wasSink + 1e-5;
+    // 沈んでいるあいだ、まわりの砂がタイヤのほうへ流れ込む
+    if (this.sinking) {
+      const r = this.rng;
+      const p = b.rear.getPosition();
+      const gy = this.terrain.heightAt(p.x);
+      for (let i = 0; i < 2; i++) {
+        const side = r() < 0.5 ? -1 : 1;
+        const d = 0.8 + r() * 1.2;
+        this.dust(p.x + side * d, gy + 0.02, -side * (1.2 + r() * 1.5), 0.05 + r() * 0.25, 0.7, C.sand);
+      }
+    }
+    if (this.sink >= 1 && this.crashTimer === 0) this.crash(SWALLOW);
   }
 
   /** 最後に通過したチェックポイントの位置 */
@@ -368,16 +422,19 @@ export class Game {
       const p = w.body.getPosition();
       const grounded = w.body === this.bike.rear ? this.bike.rearContacts > 0 : this.bike.frontContacts > 0;
       const s = grounded ? this.terrain.surfaceAt(p.x) : null;
-      if (s === 'mud') f += T.dragMud * sp * 0.5;
-      else if (s === 'sand') {
-        f += T.dragSand * sp * 0.5;
-        // 開けすぎて後輪が空転すると、砂を掘って沈む
+      // 泥と砂の抵抗は、その路面のグリップが高いバイクほど小さい（タイヤが沈まずに進む）。T.softDragGrip で効き方を決める
+      if (s === 'mud') f += T.dragMud * sp * 0.5 * this.bike.st('gripMud') ** -T.softDragGrip;
+      else if (s && isSand(s)) {
+        f += (s === 'quicksand' ? T.dragQuicksand : T.dragSand) * sp * 0.5 * this.bike.st('gripSand') ** -T.softDragGrip;
+        // 開けすぎて後輪が空転すると、砂を掘って沈む（空転しやすいバイクほど空転が大きく、よく掘る）
         if (w.body === this.bike.rear) f += T.dragSandDig * Math.min(6, Math.max(0, this.slip - 1.2));
+        // 流砂に沈んだぶん進みにくい
+        if (s === 'quicksand') f += T.sinkDrag * this.sink * 0.5;
       }
       const lvl = this.terrain.waterLevelAt(p.x);
       if (lvl !== null) {
         const depth = Math.min(1, Math.max(0, (lvl - (p.y - GEO.wheelR)) / (GEO.wheelR * 2)));
-        f += T.dragWater * sp * sp * depth * 0.5 * (this.terrain.mudPoolAt(p.x) ? T.dragMudPool : 1);
+        f += T.dragWater * sp * sp * depth * 0.5 * (this.terrain.mudPoolAt(p.x) ? T.dragMudPool * this.bike.st('gripMud') ** -T.softDragGrip : 1);
       }
     }
     if (f > 0) {
@@ -490,7 +547,7 @@ export class Game {
     let rate: number;
     if (this.rearInWater) rate = (this.slip * 10 + speed * 7) * T.waterAmount;
     else if (surface === 'mud') rate = (this.slip * 14 + speed * 5 + bike.throttle * 8) * T.mudAmount;
-    else if (surface === 'sand') rate = (this.slip * 22 + speed * 9 + bike.throttle * 10) * T.sandAmount; // 砂はとにかく舞う
+    else if (isSand(surface)) rate = (this.slip * 22 + speed * 9 + bike.throttle * 10) * T.sandAmount; // 砂はとにかく舞う
     else rate = (this.slip * 7 + speed * 2.5 + bike.throttle * 4) * T.dustAmount;
     this.emitAcc += rate * dt;
     while (this.emitAcc >= 1) {
@@ -506,7 +563,7 @@ export class Game {
       } else if (surface === 'mud' || this.rearInWater) {
         this.particles.spawn(P.Mud, cx, cy + 0.05, bx * kick * 0.9 + (r() - 0.5), by * kick + 1.5 + r() * 3.5, 0.05 + r() * 0.06, 1.2, C.mud + (r() < 0.6 ? 0 : 1));
         if (r() < 0.12) this.dust(cx, cy, bx * kick * 0.3, 0.5, 0.7, C.mud);
-      } else if (surface === 'sand') {
+      } else if (isSand(surface)) {
         // 砂：大きく高く舞い上がる砂ぼこりと、後ろへ飛ぶ砂粒
         this.dust(cx, cy, bx * kick * 0.6 + v.x * 0.15, by * kick * 0.4 + 0.8 + r() * 1.8, 1.4, C.sand);
         if (r() < 0.35) this.particles.spawn(P.Pebble, cx, cy + 0.05, bx * kick * 0.9, by * kick * 0.6 + 2 + r() * 3, 0.02 + r() * 0.02, 1.2, C.sand);
@@ -580,7 +637,7 @@ export class Game {
     const r = this.rng;
     if (this.terrain.waterLevelAt(x) !== null) return;
     const n = Math.round(Math.min(40, impact * 3.2) * T.landDustAmount);
-    const color = surface === 'mud' ? C.mud : surface === 'sand' ? C.sand : C.dust;
+    const color = surface === 'mud' ? C.mud : isSand(surface) ? C.sand : C.dust;
     for (let i = 0; i < n; i++) {
       const side = i % 2 ? 1 : -1;
       const sp = (1.5 + r() * 3) * (0.4 + impact * 0.1);

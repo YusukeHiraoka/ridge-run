@@ -61,6 +61,7 @@ const SURF: Record<Surface, { band: string; top: string }> = {
   mud: { band: '#5e4129', top: '#7d5a3c' },
   water: { band: '#6d5a46', top: '#8a7560' },
   sand: { band: '#d9a96c', top: '#f3cf96' },
+  quicksand: { band: '#b07a46', top: '#e2b27a' },
 };
 // 地面の中の色（上・中・下）
 const GROUND = { ridge: ['#8f6542', '#5b3f2b', '#2c1f17'], forest: ['#5e4632', '#3b2b1f', '#1c140e'], desert: ['#b5763f', '#7c4a2a', '#3a2218'] };
@@ -70,6 +71,7 @@ const SURF_DESERT: Record<Surface, { band: string; top: string }> = {
   mud: { band: '#6e4428', top: '#8a5a38' },
   water: { band: '#7a5a40', top: '#9a7656' },
   sand: { band: '#e0a868', top: '#ffd9a0' },
+  quicksand: { band: '#9c5f30', top: '#f0b878' }, // 少し濃く、つやのある流砂
 };
 // 森：黒っぽい土と、表面の苔
 const SURF_FOREST: Record<Surface, { band: string; top: string }> = {
@@ -77,6 +79,7 @@ const SURF_FOREST: Record<Surface, { band: string; top: string }> = {
   mud: { band: '#3f2b1c', top: '#5e4430' },
   water: { band: '#4a3e30', top: '#6a5a46' },
   sand: { band: '#8a7050', top: '#b09070' },
+  quicksand: { band: '#6a5038', top: '#9a7a58' },
 };
 
 export function drawTerrain(ctx: CanvasRenderingContext2D, t: Terrain, minX: number, maxX: number, bottom: number, top: number) {

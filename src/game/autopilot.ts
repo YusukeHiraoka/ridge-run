@@ -90,6 +90,7 @@ export const TECH: Record<string, Technique> = {
   // 夕陽の砂丘ラリー
   'd-dunes': { speed: 16, gentle: true, maxPitch: 0.2, minPitch: 0.2 },
   'd-climb': { speed: 16, gentle: true, maxPitch: 0.15 },
+  'd-quicksand': { speed: 14, gentle: true, minPitch: -0.12, maxPitch: 0.3 },
   'd-rocks': { speed: 4.5, wheelie: { pre: 1.4 }, maxPitch: 0.3 },
   'd-wash': { speed: 5, wheelie: { pre: 1.4 }, maxPitch: 0.3, gentle: true },
   'd-ruins': { speed: 5, wheelie: { pre: 1.5 } },

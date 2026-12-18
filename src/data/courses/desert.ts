@@ -39,6 +39,15 @@ function build(): CourseData {
   sand(c0, b.x);
   flat(14);
 
+  // 流砂ゾーン：やわらかい砂。遅いと沈んで飲み込まれる。勢いを保ち、アクセルを開けて後傾（前輪を浮かせ気味）で抜ける
+  const qs = obstacle({ id: 'd-quicksand', name: '流砂ゾーン', sign: '流砂注意！\n止まるな', tip: '手前の固い助走路で時速40km以上に上げ、アクセルを開けたまま少し後傾して前輪を浮かせ気味に走り抜ける。止まると沈んで飲み込まれる' }, 30);
+  const q0 = b.x;
+  qs.marks.push(b.x);
+  b.seg(26, (t) => 0.06 * Math.sin(t * Math.PI * 6), 0.5); // 表面が少しうねる
+  surfaces.push({ from: q0, to: b.x, type: 'quicksand' });
+  qs.marks.push(b.x);
+  flat(14);
+
   // ③ 岩場：固い岩の地面に転がる岩（砂ではない）
   const rocks = obstacle({ id: 'd-rocks', name: '岩場', sign: '岩は\n前輪を軽く', tip: '時速15kmくらいを保ち、少し後傾して前輪を軽くする。大きな岩は後傾＋アクセルで前輪を上げ、乗ったら前傾' }, 12);
   rockLine(8, 0.14, 0.26, 1.0);
@@ -59,7 +68,9 @@ function build(): CourseData {
   wash.marks.push(b.x);
   putRock(0, 0.32, 0.3);
   flat(6);
-  sand(w0 - 1, b.x - 3.5); // 出口の段の手前は固い岩盤（砂のままだと前輪が上がらない）
+  // 川底は砂と砂利：岩のまわりと出口の段の手前は固い砂利（砂の中の岩では前輪が上がらず、空転しやすいバイクは動けなくなる）
+  sand(w0 - 1, w0 + 2.5);
+  sand(w0 + 5.5, w0 + 8.5);
   wash.marks.push(b.x);
   wall(0.5, 0.3); // 出口の段
   ease(5, 1.1);
@@ -118,14 +129,14 @@ function build(): CourseData {
   pts.push([b.x + 0.5, b.y + 14]); // 右端の壁
 
   return {
-    // v1：最初の形（地形を変えたら上げる）
-    id: courseId('desert-rally', 1),
+    // v1：最初の形／v2：流砂ゾーンを追加（地形を変えたら上げる）
+    id: courseId('desert-rally', 2),
     baseId: 'desert-rally',
-    version: 1,
+    version: 2,
     name: '夕陽の砂丘ラリー',
     theme: 'desert',
     // 正しい操作（ノークラッシュ）が約77秒。尾根・森と同じ割合（金 1.13倍・銀 1.31倍・銅 1.57倍）
-    medals: { gold: 87, silver: 101, bronze: 121 },
+    medals: { gold: 92, silver: 106, bronze: 126 }, // v2：流砂ゾーンのぶん5秒ずつ延ばした
     points: pts,
     surfaces,
     water: b.water,

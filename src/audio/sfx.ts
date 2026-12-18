@@ -330,6 +330,14 @@ export class AudioSystem {
     this.burst(t, 0.12, 'bandpass', 1200, 1.5, 0.08);
   }
 
+  /** 流砂に沈むズブズブという低い音（depth 0〜1。深いほど大きく低い） */
+  sink(depth: number) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.burst(t, 0.22, 'lowpass', 260 - depth * 120, 2.5, 0.25 + depth * 0.3, 90);
+    this.thump(t + 0.04, 70 - depth * 20, 35, 0.18, 0.2 + depth * 0.25);
+  }
+
   /** カウントダウンのピッ（go で高い音） */
   beep(go: boolean) {
     if (!this.ctx) return;
