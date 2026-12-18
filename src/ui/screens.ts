@@ -14,6 +14,7 @@ import { settings, saveSettings } from '../game/settings';
 import { RACE_CSS, ICONS, armButtons } from './raceStyle';
 import { CPU_SETTINGS, CPU_LABEL, CPU_HINT, type CpuSetting } from '../game/cpu';
 import { MISSIONS } from '../data/missions';
+import { NEWS, NEWS_KIND, hasUnread, type NewsItem } from '../data/news';
 import { missionDone, bikeColor, setBikeColor, bikeLook } from '../game/progress';
 
 // タイトル・リザルト・記録・ランキング・名前登録・引き継ぎの画面（HTMLで重ねる。文字入力とスクロールのため）
@@ -99,6 +100,18 @@ const css = `
 .rr-swatches button.lock { opacity: 0.35; }
 .rr-badge { margin-left: auto; font-family: inherit; font-size: 12px; font-weight: 900; padding: 2px 7px; border-radius: 8px; background: rgba(0,0,0,0.35); position: relative; z-index: 2; }
 .rr-badge + .chev { margin-left: 6px; }
+.rr-badge.new { background: #e2343c; color: #fff; letter-spacing: 0.06em; animation: rr-newpulse 1s ease-in-out infinite alternate; }
+@keyframes rr-newpulse { to { transform: scale(1.12); } }
+.rr-news { text-align: left; padding: 10px 2px; border-top: 1px solid rgba(255,255,255,0.08); }
+.rr-news:first-of-type { border-top: 0; }
+.rr-news .hd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.rr-news .kd { font-size: 11px; font-weight: 900; padding: 2px 8px; border-radius: 6px; color: #fff; }
+.rr-news .vr { font-size: 11px; color: rgba(255,255,255,0.6); font-weight: 700; }
+.rr-news b { display: block; width: 100%; font-size: 15px; margin-top: 2px; }
+.rr-news ul { margin: 5px 0 0; padding-left: 1.3em; font-size: 13px; line-height: 1.5; }
+.rr-ov.rr-pop { z-index: 30; background: rgba(8,12,20,0.6); }
+.rr-pop .rr-panel { width: min(520px, 92vw); }
+.rr-link { font: inherit; font-size: 13px; font-weight: 700; color: #8fc1ff; background: none; border: 0; text-decoration: underline; cursor: pointer; margin-top: 6px; padding: 6px; touch-action: manipulation; }
 .rr-no { font-family: "Russo One", "Arial Black", sans-serif; font-size: 10px; margin-left: 4px; color: rgba(255,255,255,0.6); }
 .rr-numrow { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 10px 0 4px; }
 .rr-numplate { width: 92px; height: 74px; border-radius: 22px 22px 10px 10px; background: #f6f6f2; border: 4px solid var(--pc); box-shadow: 0 4px 0 rgba(0,0,0,0.35);
@@ -147,6 +160,14 @@ const MEDAL_BG: Record<Exclude<Medal, null>, string> = {
   bronze: 'radial-gradient(circle at 35% 35%, #ffd7b0, #c9773a 60%, #5e300e)',
 };
 const MEDAL_NAME = { gold: '金', silver: '銀', bronze: '銅' };
+
+/** お知らせ1件（種類の色つきラベル・バージョンと日付・タイトル・変更点） */
+const newsHtml = (n: NewsItem) => {
+  const k = NEWS_KIND[n.kind];
+  const [y, m, d] = n.date.split('-').map(Number);
+  return `<div class="rr-news"><div class="hd"><span class="kd" style="background:${k.color}">${k.label}</span><span class="vr">v${esc(n.version)}・${y}年${m}月${d}日</span><b>${esc(n.title)}</b></div>
+    <ul>${n.points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>`;
+};
 
 /** TIPS の1行（なければ何も出さない） */
 const tipLine = (t?: string) => (t ? `<div class="rr-tip">TIP：${esc(t)}</div>` : '');
@@ -295,10 +316,14 @@ export class Screens {
     onCredits: () => void;
     onName: () => void;
     onMissions: () => void;
+    onNews: () => void;
+    /** アップデート後に初めて開いたとき：上に出すお知らせ（とじたら onNewsClose） */
+    popup?: NewsItem;
+    onNewsClose?: () => void;
   }) {
     const p = o.player;
     const item = (a: string, en: string, jp: string, icon: string, i: number, badge = '') =>
-      `<button class="rr-btn rr-mb${i === 0 ? ' big' : ''}" data-a="${a}" style="--i:${i}"><span class="ic">${icon}</span><span class="lb"><b>${en}</b><small>${jp}</small></span>${badge ? `<span class="rr-badge">${badge}</span>` : ''}<span class="chev">≫</span></button>`;
+      `<button class="rr-btn rr-mb${i === 0 ? ' big' : ''}" data-a="${a}" style="--i:${i}"><span class="ic">${icon}</span><span class="lb"><b>${en}</b><small>${jp}</small></span>${badge ? `<span class="rr-badge${badge === 'NEW' ? ' new' : ''}">${badge}</span>` : ''}<span class="chev">≫</span></button>`;
     const cleared = MISSIONS.filter((m) => missionDone(m.id)).length;
     // 土ぼこり（ロゴの着地）と手前を舞う土ぼこり。位置は決まった値（乱数を使わない）
     const puffs = Array.from({ length: 9 }, (_, i) => {
@@ -319,8 +344,9 @@ export class Screens {
         ${item('rank', 'RANKING', 'ランキング', ICONS.trophy, 1)}
         ${item('missions', 'MISSIONS', 'ミッション', ICONS.medal, 2, `${cleared}/${MISSIONS.length}`)}
         ${item('howto', 'HOW TO PLAY', '遊び方・操作方法', ICONS.book, 3)}
-        ${item('settings', 'SETTINGS', '設定', ICONS.gear, 4)}
-        ${item('credits', 'CREDITS', 'クレジット', ICONS.reel, 5)}
+        ${item('news', 'NEWS', 'お知らせ', ICONS.bell, 4, hasUnread() ? 'NEW' : '')}
+        ${item('settings', 'SETTINGS', '設定', ICONS.gear, 5)}
+        ${item('credits', 'CREDITS', 'クレジット', ICONS.reel, 6)}
       </div>
       <button class="rr-plate" data-a="name" style="--pc:${p.name ? PLAYER_COLORS[p.color] : '#5a6a80'}">
         <span class="no">#${esc(p.num)}</span>
@@ -343,7 +369,44 @@ export class Screens {
     this.on(el, '[data-a=credits]', o.onCredits);
     this.on(el, '[data-a=name]', o.onName);
     this.on(el, '[data-a=missions]', o.onMissions);
+    this.on(el, '[data-a=news]', o.onNews);
     this.menuKeys(el);
+    if (o.popup) {
+      // アップデート情報：タイトルの上に重ねる。とじる・Esc で消す。「NEWSで過去のお知らせを見る」で一覧へ
+      const pop = document.createElement('div');
+      pop.className = 'rr-ov rr-pop';
+      pop.innerHTML = `<div class="rr-panel"><h2>アップデート情報</h2>${newsHtml(o.popup)}
+        <div class="rr-menu"><button class="rr-btn main" data-p="close">とじる</button></div>
+        <button class="rr-link" data-p="more">NEWSで過去のお知らせを見る</button></div>`;
+      armButtons(pop, { hover: () => this.sfx.hover(), press: (big) => this.sfx.press(big) });
+      el.appendChild(pop);
+      const close = () => {
+        pop.remove();
+        o.onNewsClose?.();
+        el.querySelector<HTMLElement>('[data-a=race]')?.focus();
+      };
+      pop.querySelector('[data-p=close]')!.addEventListener('click', close);
+      pop.querySelector('[data-p=more]')!.addEventListener('click', () => {
+        o.onNewsClose?.();
+        o.onNews();
+      });
+      pop.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') close();
+        e.stopPropagation(); // タイトルのメニューのキー操作に渡さない
+      });
+      pop.querySelector<HTMLElement>('[data-p=close]')!.focus();
+    }
+  }
+
+  // ───────── お知らせ ─────────
+  news(o: { onBack: () => void }) {
+    const el = this.show(`
+      <h2>お知らせ</h2>
+      <div>${NEWS.map(newsHtml).join('')}</div>
+      <div class="rr-menu"><button class="rr-btn main" data-a="back">もどる</button></div>`);
+    this.on(el, '[data-a=back]', o.onBack);
+    this.menuKeys(el, o.onBack);
+    el.querySelector('.rr-panel')!.scrollTop = 0;
   }
 
   // ───────── クレジット（エンドロール） ─────────

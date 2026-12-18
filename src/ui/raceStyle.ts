@@ -143,9 +143,9 @@ ${both(' .rl', 'animation: rr-spin 1s linear infinite; transform-origin: center;
   .rr-mb { width: min(330px, 40vw) !important; }
 }
 @media (orientation: landscape) and (max-height: 430px) {
-  .rr-mb { min-height: 42px; padding-top: 3px; padding-bottom: 3px; } .rr-mb.big { min-height: 52px; }
+  .rr-mb { min-height: 38px; padding-top: 2px; padding-bottom: 2px; } .rr-mb.big { min-height: 48px; }
   .rr-mb .lb b { font-size: 22px; } .rr-mb.big .lb b { font-size: 28px; } .rr-mb .lb small { font-size: 10px; margin-top: 1px; }
-  .rr-tmenu { gap: 6px !important; }
+  .rr-tmenu { gap: 5px !important; }
 }
 
 /* 動きを控える設定の端末：登場の演出・飛び跳ね・回転・光の筋を止め、色だけ変える */
@@ -180,6 +180,8 @@ export const ICONS = {
   ),
   // メダル（跳ねる）：ミッション
   medal: svg(`<g class="tr"><path d="M7 2h4l2 6H9zM13 2h4l-2 6h-2z" stroke="none" opacity="0.7"/><circle cx="12" cy="15" r="7" stroke="none"/><path d="M12 11l1.2 2.5 2.7.3-2 1.9.5 2.7-2.4-1.3-2.4 1.3.5-2.7-2-1.9 2.7-.3z" fill="#0c121e" stroke="none" class="hole"/></g>`),
+  // ベル（揺れる）：お知らせ
+  bell: svg(`<g class="tr"><path d="M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6z" stroke="none"/><path d="M10 18.5a2 2 0 0 0 4 0z" stroke="none"/></g>`),
   // フィルムのリール（回る）
   reel: svg(
     `<g class="rl"><circle cx="12" cy="12" r="10" stroke="none"/>${[0, 72, 144, 216, 288]

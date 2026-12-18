@@ -41,6 +41,7 @@ import { progress, saveProgress, resetHints, clearMission, bikeLook } from './ga
 import { TIPS } from './data/missions';
 import { loadBikeBest, type StartKind } from './game/race';
 import type { Obstacle } from './data/courses/types';
+import { NEWS, hasUnread, markNewsSeen } from './data/news';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d', { alpha: false })!;
@@ -94,6 +95,11 @@ let paused = false;
 // 調整・確認用：?debug=1 のときだけコンソールから触れるようにする
 // ── 画面（タイトル・リザルト・ランキング…） ──
 const screens = new Screens();
+// 初めて遊ぶ人（まだプレイヤーを作っていない）には、アップデート情報を出さない
+if (localStorage.getItem('ridgerun.player') === null) markNewsSeen();
+/** アップデート後に初めて開いた：タイトルに1回だけアップデート情報を出す（レース中には出さない）。NEW の印は NEWS を開くまで残す */
+const POPPED = 'ridgerun.newsPopup';
+let newsPopup = hasUnread() && localStorage.getItem(POPPED) !== NEWS[0].version;
 const player = loadPlayer();
 void document.fonts?.load('16px "Russo One"'); // ゼッケンの数字のフォント（キャンバスで使う前に読み込みを始める）
 let screen: 'title' | 'result' | 'bikes' | 'pause' | 'other' | null = null;
@@ -224,6 +230,11 @@ function showTitle() {
   if (!demo) startDemo();
   rivals = []; // 勝負はタイトルに戻ったら終わり
   screen = 'title';
+  const pop = newsPopup;
+  if (pop) {
+    newsPopup = false;
+    localStorage.setItem(POPPED, NEWS[0].version); // 1回だけ
+  }
   screens.title({
     player,
     logo: bakeWord('RIDGE RUN', 'hype', 150 * Math.min(2, dpr)), // 大きく作って、画面に合わせて縮める
@@ -244,6 +255,13 @@ function showTitle() {
       screen = 'other';
       screens.missions({ onBack: showTitle });
     },
+    onNews: () => {
+      screen = 'other';
+      markNewsSeen();
+      screens.news({ onBack: showTitle });
+    },
+    popup: pop ? NEWS[0] : undefined,
+    onNewsClose: () => showTitle(),
     onName: () => {
       screen = 'other';
       screens.register({
