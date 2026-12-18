@@ -160,6 +160,8 @@ export interface FlipPlan {
   turns: number;
   speed: number;
   ant: number;
+  /** 人っぽい着地のずれ (度)。+ で前上がり（後輪から）、- で前下がり（前輪から）。テスト用 */
+  miss?: number;
 }
 
 /** 区間ごとのコツで走り、決めた障害物ではフリップする（タイトル・クレジットのデモ、CPUの記録） */
@@ -200,7 +202,7 @@ export class Autopilot {
     this.wasAir = air;
     if (air && this.flipping && plan) {
       const slope = landingSlope(g, s);
-      const turn = Math.round((this.a0 - slope) / (2 * Math.PI)) * 2 * Math.PI + slope + plan.dir * plan.turns * 2 * Math.PI + 0.03;
+      const turn = Math.round((this.a0 - slope) / (2 * Math.PI)) * 2 * Math.PI + slope + plan.dir * plan.turns * 2 * Math.PI + 0.03 + ((plan.miss ?? 0) * Math.PI) / 180;
       const e = turn - (this.unwrapped + s.w * plan.ant * g.bike.st('airSpin')); // よく回るバイクほど早めに止めはじめる
       return { throttle: false, brake: false, lean: e > 0.05 ? -1 : e < -0.05 ? 1 : 0 };
     }

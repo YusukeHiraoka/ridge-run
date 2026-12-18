@@ -11,10 +11,12 @@ export const STEP = 1 / 60;
 const SUBSTEPS = 2;
 
 /** 流砂に飲み込まれたときの理由（表示にも使う） */
+/** フリップとみなす回転（1回転の8割） */
+const FLIP_MIN = Math.PI * 2 * 0.8;
 export const SWALLOW = '砂に飲み込まれた！';
 
 export type GameEvent =
-  | { type: 'boost'; turns: number; perfect: boolean; time: number }
+  | { type: 'boost'; turns: number; perfect: boolean; half: boolean; time: number }
   | { type: 'land'; strength: 0 | 1 | 2; impact: number; x: number; y: number; surface: Surface }
   | { type: 'clean' }
   | { type: 'bottom'; v: number }
@@ -33,6 +35,8 @@ export type GameEvent =
 interface AirRecord {
   t0: number; // 両輪が離れた時刻
   x0: number;
+  a0: number; // 踏み切りの車体の傾き (rad)
+  landSlope?: number; // 最初に車輪がついた地面の傾き (rad)
   height: number; // 地面からの一番高い高さ (m)
   rot: number; // 空中で回った角度の合計 (rad, +がバク転の向き)
   time: number;
@@ -42,6 +46,19 @@ interface AirRecord {
   /** 着地が乱れた（回転を決めていれば小さく出す。それ以外の言葉は出さない） */
   rough: boolean;
   wait: number; // 着地してから結果を出すまでの残り時間
+  /** 着地で一番大きかった地面とのずれ (度)・乱れた理由・叩きつけた（フリップのブーストは消さない） */
+  landDiff?: number;
+  note?: string;
+  slam?: boolean;
+}
+
+/** 直前のジャンプの記録（?debug=1 で画面の隅に出す） */
+export interface JumpLog {
+  rot: number; // 回った角度 (度)
+  judge: string; // きれい／普通／少し乱れた／クラッシュ
+  note: string; // 乱れた理由など
+  diff: number; // 着地の角度のずれ (度)
+  boost: number; // 付いたブーストの量（加速 × 長さ、m/s）。0 ならなし
 }
 
 interface WheelState {
@@ -76,6 +93,8 @@ export class Game {
   boostTotal = 0;
   boostTurns = 0;
   private boostAccel = 0;
+  /** 直前のジャンプの記録 */
+  lastJump: JumpLog | null = null;
   rng = makeRng(12345);
   private wheels: WheelState[];
   private emitAcc = 0;
@@ -195,7 +214,8 @@ export class Game {
   }
 
   /** 乱れた着地：車体がグラッと揺れて大きく減速し、サスが底づきする（転ばない） */
-  private stumble(reason: string) {
+  /** rough=false：減速とグラつきだけで、フリップの「乱れた着地」にはしない（叩きつけ） */
+  private stumble(reason: string, rough = true) {
     if (this.stumbleCooldown > 0 || this.crashTimer > 0) return;
     this.stumbleCooldown = 0.4;
     const b = this.bike;
@@ -208,11 +228,18 @@ export class Game {
     b.chassis.applyAngularImpulse(dir * b.chassis.getInertia() * 1.2);
     this.events.push({ type: 'stumble', reason });
     // ジャンプの記録は消さずに「乱れた」印だけつける（回転を決めたフリップまで消えてしまうため）
-    if (this.air) this.air.rough = true;
+    if (this.air) {
+      if (rough) this.air.rough = true;
+      else this.air.slam = true;
+      this.air.note = this.air.note ? `${this.air.note}・${reason}` : reason;
+    }
   }
 
   private crash(reason: string) {
     if (this.finished) return; // ゴールしたあとは転ばない（リザルトを出している間）
+    const gr = this.air ? this.groundRot(this.air, this.air.landSlope ?? this.terrain.slopeAt(this.bike.chassis.getPosition().x)) : 0;
+    if (this.air && !this.crashRequested && Math.abs(gr) >= FLIP_MIN)
+      this.lastJump = { rot: (gr * 180) / Math.PI, judge: 'クラッシュ', note: reason, diff: this.air.landDiff ?? 0, boost: 0 };
     if (!this.crashRequested) this.crashRequested = reason;
   }
 
@@ -374,7 +401,7 @@ export class Game {
       if (!this.air || this.air.wait < 1) {
         // 着地後の待ちの間にまた飛んだら、新しいジャンプとして数え直す
         if (this.air && this.air.wait < 1) this.finishAir();
-        this.air = { t0: this.time, x0: p.x, height: 0, rot: 0, time: 0, dist: 0, clean: false, strength: 0, rough: false, wait: 1 };
+        this.air = { t0: this.time, x0: p.x, a0: a - da, height: 0, rot: 0, time: 0, dist: 0, clean: false, strength: 0, rough: false, wait: 1 };
       }
       const r = this.air;
       r.rot += da;
@@ -390,19 +417,38 @@ export class Game {
     if (this.air.wait <= 0) this.finishAir();
   }
 
+  /**
+   * 地面に対して回った角度：空中で回った角度から、踏み切りの車体の傾きと着地の地面の傾きの差を引く。
+   * 下り坂に着地する大ジャンプでは、空中では300°ほどしか回らなくても、地面から見れば1回転（人が「決まった」と感じる回り方）
+   */
+  private groundRot(r: AirRecord, landSlope: number) {
+    return r.rot - angleDiff(landSlope, r.a0); // 車体の角度はフリップのたびに1回転ずつ積み重なるので、差は ±180° に直す
+  }
+
   private finishAir() {
     const r = this.air!;
     this.air = null;
+    if (r.landSlope !== undefined) r.rot = this.groundRot(r, r.landSlope);
     if (r.time > 0.25) this.events.push({ type: 'air', time: r.time, height: r.height, dist: r.dist, rot: r.rot, clean: r.clean && !r.rough, strength: r.strength, rough: r.rough });
-    // フリップを決めて乱れずに着地したらブースト（回転数が多いほど強く長く、きれいな着地なら上乗せ）
+    // フリップを決めて転ばずに着地したらブースト（回転数が多いほど強く長く）。
+    // 着地の質で3段階：きれい＝満額＋上乗せ／普通＝満額／少し乱れた＝半分。アクセルを離していても付ける（押せば加速する）
     const turns = Math.round(Math.abs(r.rot) / (Math.PI * 2));
-    if (r.time > 0.25 && turns >= 1 && Math.abs(r.rot) / (Math.PI * 2) >= 0.8 && !r.rough && this.crashTimer === 0) {
+    if (r.time > 0.25 && turns >= 1 && Math.abs(r.rot) >= FLIP_MIN && this.crashTimer === 0) {
       const n = Math.min(3, turns);
-      const perfect = r.clean;
-      this.boostTotal = this.boost = [0, T.boostTime1, T.boostTime2, T.boostTime3][n] * (perfect ? T.boostPerfect : 1);
-      this.boostAccel = T.boostAccel * (1 + (n - 1) * T.boostTurnGain) * (perfect ? T.boostPerfect : 1) * this.bike.st('boost');
+      const perfect = r.clean && !r.rough;
+      const half = r.rough;
+      const k = perfect ? T.boostPerfect : 1;
+      this.boostTotal = this.boost = [0, T.boostTime1, T.boostTime2, T.boostTime3][n] * k * (half ? T.boostRoughTime : 1);
+      this.boostAccel = T.boostAccel * (1 + (n - 1) * T.boostTurnGain) * k * this.bike.st('boost') * (half ? T.boostRoughAccel : 1);
       this.boostTurns = turns;
-      this.events.push({ type: 'boost', turns, perfect, time: this.boost });
+      this.events.push({ type: 'boost', turns, perfect, half, time: this.boost });
+      this.lastJump = {
+        rot: (r.rot * 180) / Math.PI,
+        judge: perfect ? 'きれい' : half ? '少し乱れた（半分）' : '普通',
+        note: r.note ?? (r.slam ? '叩きつけ（減速のみ）' : ''),
+        diff: r.landDiff ?? 0,
+        boost: this.boostAccel * this.boost,
+      };
     }
   }
 
@@ -486,12 +532,18 @@ export class Game {
         const diff = Math.abs(pitch);
         const otherUp = i === 0 ? bike.frontContacts === 0 : bike.rearContacts === 0;
         // 転ぶのは角度が大きくずれたときだけ。それ以外の悪い着地はタイムロス。許容範囲はバイクごと（tol 倍）
+        // フリップの着地は、人が「決まった」と感じるくらいまで広く許す（普通のジャンプは今までどおり）
         const tol = bike.st('landTol');
+        const flip = !!this.air && Math.abs(this.groundRot(this.air, slope)) >= FLIP_MIN;
+        const badA = flip ? T.flipLandAngle : T.badLandAngle;
+        if (this.air) this.air.landDiff = Math.max(this.air.landDiff ?? 0, diff);
+        if (this.air && this.air.landSlope === undefined) this.air.landSlope = slope;
         if (strength >= 1 && diff > T.crashLandAngle * tol) this.crash('着地の角度が大きくずれて転んだ');
-        else if (impact >= T.slamImpact * tol) this.stumble('飛びすぎて叩きつけた');
-        else if (strength >= 1 && i === 1 && otherUp && pitch < -T.noseLandAngle * tol) this.stumble('前輪から着地した');
-        else if (strength >= 1 && i === 0 && otherUp && pitch > T.tailLandAngle * tol) this.stumble('後輪だけで着地した');
-        else if (strength >= 1 && diff > T.badLandAngle * tol) this.stumble('着地の角度がずれた');
+        else if (impact >= T.slamImpact * tol) this.stumble('飛びすぎて叩きつけた', !flip); // フリップでは減速だけ（ブーストは消さない）
+        // 柔らかい着地（下り坂にそっと降りる）は角度を見ない：着地の坂の肩に車輪が先にふれると、肩の平らな地面に対して大きくずれて見えるため
+        else if (strength >= 1 && i === 1 && otherUp && pitch < -(flip ? T.flipNoseAngle : T.noseLandAngle) * tol) this.stumble('前輪から着地した');
+        else if (strength >= 1 && i === 0 && otherUp && pitch > (flip ? T.flipLandAngle : T.tailLandAngle) * tol) this.stumble('後輪だけで着地した');
+        else if (strength >= 1 && diff > badA * tol) this.stumble('着地の角度がずれた');
         // もう片方の車輪もほぼ同時に着地していたら「きれいな着地」
         const other = this.wheels[1 - i];
         if (this.time - other.landedAt < T.cleanLandWindow && other.landedAt > 0 && diff < T.cleanLandAngle && impact > 2) {

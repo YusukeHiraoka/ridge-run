@@ -458,6 +458,42 @@ if (course === testCourse) {
   });
 }
 
+// 人の操作は着地の坂にぴったり合わない：20〜30°ずれたフリップの着地でも、ブーストが付くか
+{
+  console.log('\n## 12. 人っぽく少し角度がずれたフリップの着地でもブーストが付くか（チェックポイントから1回だけ跳ぶ）\n');
+  console.log('| ジャンプ | 着地のずれ（ねらい） | 地面に対する回転 | 着地の判定 | 理由 | ブースト | 結果 |\n|---|---|---|---|---|---|---|');
+  for (const [id, plan] of Object.entries(FLIP_RUNS[course.baseId] ?? {})) {
+    const o = course.obstacles.find((q) => q.id === id)!;
+    const next = course.obstacles[course.obstacles.indexOf(o) + 1]?.at ?? course.finish;
+    for (const miss of [20, 30, -20, -30, -45]) {
+      const g = new Game(course, BIKE);
+      g.respawn(o.at);
+      g.checkpoint = course.obstacles.indexOf(o);
+      const ap = new Autopilot(course, { flips: { [id]: { ...plan, miss } } });
+      ap.reset(g);
+      let boost: { half: boolean; perfect: boolean } | null = null;
+      let crashed = '';
+      for (let i = 0; i < 30 * HZ && g.bike.chassis.getPosition().x < next && !crashed; i++) {
+        g.step(ap.read(g));
+        for (const e of g.events) {
+          if (e.type === 'boost') boost = e;
+          if (e.type === 'crash') crashed = e.reason;
+        }
+        g.events.length = 0;
+      }
+      const j = g.lastJump;
+      // 20〜30°ずれても転ばずにブーストが付く。前輪から45°（広げた範囲の外）は、転ばなければブーストが付く
+      // （強い着地なら半分。下り坂にそっと降りた柔らかい着地は角度を見ないので満額）
+      const wantHalf = miss <= -45;
+      const ok = wantHalf ? !!crashed || !!boost : !!boost && !crashed;
+      if (!ok) failed++;
+      console.log(
+        `| ${o.name} | ${miss > 0 ? '前上がり' : '前下がり'} ${Math.abs(miss)}° | ${j ? j.rot.toFixed(0) + '°' : '—'} | ${j ? `${j.judge}（実際のずれ ${j.diff.toFixed(0)}°）` : crashed ? 'クラッシュ' : '—'} | ${j?.note || crashed || '—'} | ${boost ? (boost.half ? '半分' : '満額') : 'なし'} | ${ok ? 'OK' : '**NG**'}（${wantHalf ? '転ばなければ付けばよい' : 'ブーストが付けばよい'}） |`,
+      );
+    }
+  }
+}
+
 // 横切る動物：突っ込むとぶつかって失速し（クラッシュはしない）、少し緩めて待てばぶつからない
 if (course.crossings?.length) {
   console.log('\n## 横切る動物（ぶつかると失速してよろける。クラッシュはしない）\n');
@@ -539,7 +575,7 @@ if (course !== testCourse) done();
     ['triple', '時速58kmでバク転し、早めに止める', 16, 1, 'aim', false, 0.3, 1],
     ['bigjump', 'バク転して着地の坂に合わせる', 20, 1, 'aim', false, 0.15, 1],
     ['bigjump', '2回転のバク転（がんばれば出る）', 20.5, 1, 'aim', false, 0.2, 2],
-    ['downjump', '前傾を押し続ける（回りすぎて前輪から）', 12, -1, 'hold', true, 0.15, 1],
+    ['downjump', '前傾を押し続ける（少し回りすぎて前輪から。フリップの着地は広く許すので決まる）', 12, -1, 'hold', false, 0.15, 1],
   ];
   for (const [id, how, sp, dir, mode, rough, ant, turns] of cases) {
     const r = flipRun(id, sp, dir, mode, ant, turns);

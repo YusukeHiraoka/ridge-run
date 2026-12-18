@@ -118,6 +118,10 @@ export const T = {
   boostTime2: 1.5, // 2回転 (秒)
   boostTime3: 2.0, // 3回転以上 (秒)
   boostPerfect: 1.2, // きれいな着地での上乗せ（加速と長さに掛ける）
+  boostRoughTime: 0.75, // 少し乱れたフリップの着地：ブーストの長さに掛ける
+  boostRoughAccel: 0.67, // 少し乱れたフリップの着地：加速に掛ける（長さ×加速で約半分）
+  flipLandAngle: 35, // フリップの着地で「決まった」とみなす地面とのずれ (度)。普通のジャンプは badLandAngle
+  flipNoseAngle: 25, // フリップの着地で、前輪からはこの角度まで許す (度)。普通のジャンプは noseLandAngle
   boostCamZoom: 0.12, // ブースト中にカメラを引く量（0.12 = 12%広く見せる）
   boostMaxSpeed: 30, // この速さ (m/s) を超えたらブーストで押さない（速くなりすぎないための上限）
 
@@ -426,6 +430,10 @@ export const TUNING_GROUPS: { name: string; items: [TuningKey, string, number, n
       ['boostPerfect', 'ブースト：きれいな着地の上乗せ（倍）', 1, 2, 0.05],
       ['boostMaxSpeed', 'ブースト：押すのをやめる速さ (m/s)', 10, 40, 0.5],
       ['boostCamZoom', 'ブースト：カメラを引く量', 0, 0.5, 0.01],
+      ['boostRoughTime', 'ブースト：少し乱れた着地の長さ（倍）', 0, 1, 0.05],
+      ['boostRoughAccel', 'ブースト：少し乱れた着地の加速（倍）', 0, 1, 0.05],
+      ['flipLandAngle', 'フリップの着地で許す角度のずれ (度)', 10, 60, 1],
+      ['flipNoseAngle', 'フリップの着地で許す前輪からの角度 (度)', 5, 50, 1],
     ],
   },
   {

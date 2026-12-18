@@ -942,8 +942,9 @@ function handleEvents() {
       }
       case 'boost': {
         // フリップを決めて着地：回転数でランクアップする BOOST の文字
-        const word = e.turns >= 3 ? 'SUPER BOOST!' : e.turns === 2 ? 'BOOST x2' : 'BOOST!';
-        tricks.show(word, 'boost', 40 * hudScale() * (e.turns >= 3 ? 1.1 : 0.95), e.perfect ? 'PERFECT +20%' : '');
+        // 少し乱れた着地は半分のブースト：文字も小さめ
+        const word = e.half ? 'BOOST' : e.turns >= 3 ? 'SUPER BOOST!' : e.turns === 2 ? 'BOOST x2' : 'BOOST!';
+        tricks.show(word, 'boost', 40 * hudScale() * (e.half ? 0.6 : e.turns >= 3 ? 1.1 : 0.95), e.perfect ? 'PERFECT +20%' : e.half ? 'HALF' : '');
         audio.boost(Math.min(3, e.turns));
         cam.kickZoom(0.04);
         break;
@@ -1212,9 +1213,35 @@ function render(pose: BikePose, joints: ReturnType<Rider['update']>, dt: number)
   if (!demo) tricks.draw(ctx, paused ? 0 : dt, tx, ty, W, H);
 }
 
+/** ?debug=1 のとき、画面の左上（スコアの下）に直前のジャンプの記録（回転・着地の判定・乱れた理由・付いたブースト）を出す */
+function drawJumpLog(s: number) {
+  const j = game.lastJump!;
+  const lines = [
+    `直前のジャンプ：${j.rot >= 0 ? '+' : ''}${j.rot.toFixed(0)}°`,
+    `着地：${j.judge}（ずれ ${j.diff.toFixed(0)}°）`,
+    j.note ? `理由：${j.note}` : '理由：なし',
+    `ブースト：${j.boost > 0 ? `+${(j.boost * 3.6).toFixed(0)} km/h ぶん` : 'なし'}`,
+  ];
+  const fs = 11 * s;
+  ctx.save();
+  ctx.font = `700 ${fs}px sans-serif`;
+  const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + fs;
+  const h = lines.length * fs * 1.35 + fs * 0.6;
+  const x = safe.l * dpr + 8 * s;
+  const y = safe.t * dpr + 46 * s; // 左上のスコアの下（左下はスマホの操作ボタンと重なる）
+  ctx.fillStyle = 'rgba(10,16,26,0.7)';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = j.boost > 0 ? '#9ff6ff' : '#ffb0a0';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  lines.forEach((l, i) => ctx.fillText(l, x + fs * 0.5, y + fs * 0.4 + i * fs * 1.35));
+  ctx.restore();
+}
+
 function drawHud(dt: number) {
   const s = H / 400; // スマホ横画面（高さ約400px）を基準にした文字の大きさ
   const bike = game.bike;
+  if (debug && game.lastJump && !demo) drawJumpLog(s);
   if (game.boost > 0 && !demo) drawSpeedLines(ctx, W, H, performance.now() / 1000, Math.min(1, (game.boost / game.boostTotal) * 1.5));
   const hudBottom = drawRaceHud(ctx, W, H, dpr, safe, input.isTouch, {
     time: race.state === 'countdown' ? 0 : race.result?.time ?? race.time,
